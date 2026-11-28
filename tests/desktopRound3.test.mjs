@@ -70,7 +70,7 @@ test('library cards: desktop-scoped polish with reduced-motion fallback', async 
 test('library pictures embed Excalifont so labels are not drawn in the browser serif fallback', async () => {
   const docs = await read('../src/app/useDocuments.ts')
   assert.match(docs, /const getThumbnailExport = async[\s\S]*loadExcalifontCss\(\)/)
-  assert.match(docs, /getInputMode\?\.\(\) !== 'desktop'\) return getImageExport\(which\)/)
+  assert.match(docs, /getInputMode\?\.\(\) !== 'desktop'\) return getImageExport\(which, base\)/)
   assert.doesNotMatch(docs, /const probe = getImageExport\(which\)/)
   assert.match(docs, /await getThumbnailExport\('first'\)/)
   assert.match(docs, /await getThumbnailExport\(index\)/)

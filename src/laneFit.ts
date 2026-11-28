@@ -19,12 +19,12 @@ function fitAxis(start: number, size: number, low: number, high: number): number
 }
 
 /** The (dx, dy) that moves `bounds` fully into its lane body; zero when keeping is off, nothing fits, or it is already inside. */
-export function laneFitDelta(bounds: Rect, lanes: LaneSettings | undefined | null, sheetHeight: number, sheetWidth: number = LANE_COLUMNS_WIDTH, baseHeight?: number): { dx: number; dy: number } {
+export function laneFitDelta(bounds: Rect, lanes: LaneSettings | undefined | null, sheetHeight: number, sheetWidth: number = LANE_COLUMNS_WIDTH, baseHeight?: number, frameWidth?: number): { dx: number; dy: number } {
   const none = { dx: 0, dy: 0 }
   if (!laneFit(lanes)) return none
   const cx = bounds.x + bounds.width / 2
   const cy = bounds.y + bounds.height / 2
-  const hit = laneRects(lanes, sheetWidth, sheetHeight, baseHeight).find(({ lane }) => cx >= lane.x && cx < lane.x + lane.width && cy >= lane.y && cy < lane.y + lane.height)
+  const hit = laneRects(lanes, sheetWidth, sheetHeight, baseHeight, frameWidth).find(({ lane }) => cx >= lane.x && cx < lane.x + lane.width && cy >= lane.y && cy < lane.y + lane.height)
   if (!hit) return none
   const { body } = hit
   return {

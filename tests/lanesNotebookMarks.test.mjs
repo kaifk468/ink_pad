@@ -421,7 +421,7 @@ test('wiring: the page fields flow through the open diagram, saves, exports and 
 
 test('wiring: lane names are React children of the sheet layer, rendered from laneLabel in sheet units only for Lanes', () => {
   assert.match(app, /className="sheet-layer"[^>]*>\s*\{canvasType === 'lanes' && laneHeaderLabels\}\s*<\/div>/)
-  assert.match(app, /laneRects\(pageLanes, sheetWidth, sheetHeight, sheetFrame\.baseHeight\)/)
+  assert.match(app, /laneRects\(pageLanes, sheetWidth, sheetHeight, sheetFrame\.baseHeight, sheetFrame\.width\)/)
   assert.match(app, /className="lane-label"/)
 })
 

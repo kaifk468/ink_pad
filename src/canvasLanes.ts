@@ -80,12 +80,13 @@ export function laneSize(settings: LaneSettings | undefined | null, sheetWidth: 
 }
 
 /** Every lane of a sheet with its header and body rectangles, in sheet units. */
-export function laneRects(settings: LaneSettings | undefined | null, sheetWidth: number, sheetHeight: number, baseHeight: number = LANE_ROWS_BASE_HEIGHT): LaneRect[] {
+export function laneRects(settings: LaneSettings | undefined | null, sheetWidth: number, sheetHeight: number, baseHeight: number = LANE_ROWS_BASE_HEIGHT, frameWidth: number = sheetWidth): LaneRect[] {
   const count = laneCount(settings)
   const names = laneNames(settings)
   const out: LaneRect[] = []
   if (laneDir(settings) === 'columns') {
-    const width = sheetWidth / count
+    // Columns split the frame (the chosen page width); a sheet enlarged past it gets no extra columns.
+    const width = frameWidth / count
     for (let slot = 0; slot < count; slot += 1) {
       const x = slot * width
       const lane = { x, y: 0, width, height: sheetHeight }
@@ -116,8 +117,8 @@ export function laneRects(settings: LaneSettings | undefined | null, sheetWidth:
 }
 
 /** The lane whose band holds the point (x, y), or null outside the sheet. */
-export function laneAt(settings: LaneSettings | undefined | null, sheetWidth: number, sheetHeight: number, x: number, y: number, baseHeight: number = LANE_ROWS_BASE_HEIGHT): LaneRect | null {
-  for (const rect of laneRects(settings, sheetWidth, sheetHeight, baseHeight)) {
+export function laneAt(settings: LaneSettings | undefined | null, sheetWidth: number, sheetHeight: number, x: number, y: number, baseHeight: number = LANE_ROWS_BASE_HEIGHT, frameWidth: number = sheetWidth): LaneRect | null {
+  for (const rect of laneRects(settings, sheetWidth, sheetHeight, baseHeight, frameWidth)) {
     const { lane } = rect
     if (x >= lane.x && x < lane.x + lane.width && y >= lane.y && y < lane.y + lane.height) return rect
   }

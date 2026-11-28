@@ -27,6 +27,7 @@ import { createBackupApi } from './backupActions'
 import type { SaveStatus } from '../FilePanel'
 import { PAGE_BACKGROUND_COLORS } from '../pageBackground'
 import { boundsWithLaneHeaders, laneSetupOnly } from '../canvasLanes'
+import { isFixedPageSize } from '../pageSize'
 import { buildSheetSvg, cropSvg, getContentBounds, svgToImageBlob, svgToPngBlob } from '../sheetExport'
 import { SHEET_HEIGHT, SHEET_WIDTH } from '../viewport'
 import { COPY_IMAGE_FAILED, exportBaseName, isSelectionExport, itemsForExport, readTransparentExport, usesExcalifont, writeTransparentExport } from '../exportOptions'
@@ -47,7 +48,7 @@ export type DocumentHost = {
   getPageNames: () => string[]
   getPage: () => { template: DocumentPageTemplate; background: DocumentPageBackground; spacing?: DocumentPageSpacing; sheetHeight?: number; sketchy?: boolean; board?: string; canvas?: string; marks?: string; lanes?: DocumentLanes; size?: string; orient?: string; width?: number; height?: number }
   /** The sheet the diagram is drawn on right now (effective size, for exports and thumbnails) and its base height for lanes / Cornell. Missing: the standard 2500 x page.sheetHeight sheet. */
-  getSheetSize?: () => { width: number; height: number; baseHeight: number }
+  getSheetSize?: () => { width: number; height: number; baseHeight: number; /** The width the marks are laid out on (the chosen page width) when it is narrower than the sheet. */ frameWidth?: number }
   /** The input mode (Desktop pictures embed Excalifont; Tablet ones stay as they were). */
   getInputMode?: () => 'tablet' | 'desktop'
   /** True while a pen/touch stroke or gesture is in progress; autosave waits for it to end. */
@@ -824,6 +825,7 @@ export function useDocuments(host: DocumentHost) {
       width: sheet.width,
       height: sheetHeight,
       ...(sheet.baseHeight !== SHEET_HEIGHT ? { baseHeight: sheet.baseHeight } : {}),
+      ...(sheet.frameWidth !== undefined && sheet.frameWidth !== sheet.width ? { frameWidth: sheet.frameWidth } : {}),
       template: canvasType,
       spacing: page.spacing,
       backgroundColor: PAGE_BACKGROUND_COLORS[page.background],
@@ -850,12 +852,14 @@ export function useDocuments(host: DocumentHost) {
   /** Library and overview pictures are drawn from an SVG inside an <img>, which cannot see the page's fonts: embed Excalifont, or its labels fall back to the browser's "cursive" (a serif on many systems). */
   const getThumbnailExport = async (which: 'first' | number) => {
     await ensureTechLogosFor(hostRef.current.getPageItems().flat())
-    if (hostRef.current.getInputMode?.() !== 'desktop') return getImageExport(which)
     const all = which === 'first' ? hostRef.current.getPageItems()[0] : hostRef.current.getPageItems()[which]
-    if (!usesExcalifont(itemsForExport(all ?? [], undefined))) return getImageExport(which)
+    // On a fixed page size the picture is the whole sheet (the page's shape); a blank page still has no picture.
+    const base: ImageExportOptions = isFixedPageSize(hostRef.current.getPage().size) && itemsForExport(all ?? [], undefined).length > 0 ? { fullSheet: true } : {}
+    if (hostRef.current.getInputMode?.() !== 'desktop') return getImageExport(which, base)
+    if (!usesExcalifont(itemsForExport(all ?? [], undefined))) return getImageExport(which, base)
     let fontCss: string | undefined
     try { fontCss = await loadExcalifontCss() } catch { fontCss = undefined }
-    return getImageExport(which, fontCss ? { fontCss } : {})
+    return getImageExport(which, fontCss ? { ...base, fontCss } : base)
   }
 
   /**

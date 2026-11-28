@@ -1,6 +1,7 @@
 import type { CanvasItem } from './canvasModel'
-import { itemBottom, itemRight, sheetHeightForItems } from './sheetGrowth'
-import { SHEET_HEIGHT, SHEET_MIN_HEIGHT, SHEET_WIDTH, WORKSPACE_MARGIN_RATIO } from './viewport'
+import { rotatedItemBounds } from './canvasModel'
+import { sheetHeightForItems } from './sheetGrowth'
+import { SHEET_HEIGHT, SHEET_MAX_HEIGHT, SHEET_MIN_HEIGHT, SHEET_WIDTH, WORKSPACE_MARGIN_RATIO } from './viewport'
 
 /**
  * Page sizes (round 13). A diagram has one page size shared by all its pages. No size = the standard page (2500 wide,
@@ -117,42 +118,111 @@ export function pageSpecLabel(spec: PageSpec): string {
   return pageSizeLabel(size, size ? normalizeOrient(size, spec.orient) : undefined, spec)
 }
 
-export type EffectiveSheet = SheetSize & { enlarged: boolean }
+/** How far content reaches left of / above the sheet's origin; present only when it passes the 5% workspace margin. */
+export type SheetReach = { left: number; top: number }
+export type EffectiveSheet = SheetSize & { enlarged: boolean; reach?: SheetReach }
 
-const extents = new WeakMap<object, { right: number; bottom: number }>()
-function extentOf(item: CanvasItem): { right: number; bottom: number } {
-  // A finished stroke never changes, so its extent is measured once.
+type Extent = { minX: number; minY: number; maxX: number; maxY: number }
+const extents = new WeakMap<object, Extent | null>()
+/**
+ * Where an item reaches on the sheet, measured the way the workspace clamp measures it (ink points and box edges, no pen
+ * half-width), so ink clipped to the workspace edge never counts as passing it. Rotated boxes use their rotated bounds;
+ * connectors add their bend. Erasers reach nothing.
+ */
+function extentOf(item: CanvasItem): Extent | null {
   if (item.kind === 'stroke') {
+    // A finished stroke never changes, so its extent is measured once.
     let cached = extents.get(item)
-    if (!cached) {
-      cached = { right: itemRight(item), bottom: itemBottom(item) }
+    if (cached === undefined) {
+      cached = null
+      if (!item.erase && item.points.length) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+        for (const point of item.points) {
+          if (point.x < minX) minX = point.x
+          if (point.x > maxX) maxX = point.x
+          if (point.y < minY) minY = point.y
+          if (point.y > maxY) maxY = point.y
+        }
+        cached = { minX, minY, maxX, maxY }
+      }
       extents.set(item, cached)
     }
     return cached
   }
-  return { right: itemRight(item), bottom: itemBottom(item) }
+  if (item.kind === 'connector') {
+    const bend = typeof item.bend === 'number' && Number.isFinite(item.bend) ? Math.abs(item.bend) : 0
+    return {
+      minX: Math.min(item.start.x, item.end.x) - bend, minY: Math.min(item.start.y, item.end.y) - bend,
+      maxX: Math.max(item.start.x, item.end.x) + bend, maxY: Math.max(item.start.y, item.end.y) + bend,
+    }
+  }
+  if (item.kind === 'opaque') return item.box ? { minX: item.box.x, minY: item.box.y, maxX: item.box.x + item.box.width, maxY: item.box.y + item.box.height } : null
+  const box = rotatedItemBounds(item)
+  return { minX: box.x, minY: box.y, maxX: box.x + box.width, maxY: box.y + box.height }
 }
 
 const roundUpStep = (value: number) => Math.ceil(value / ENLARGE_STEP) * ENLARGE_STEP
 
-/**
- * The sheet actually used for a fixed page size: the chosen size, enlarged per axis (rounded up to ENLARGE_STEP) so it holds
- * the content of every page, but only once content passes the chosen size plus the workspace margin. Nothing is moved; `enlarged` tells the UI to say the page stays larger.
- */
-export function effectiveSheetSize(chosen: SheetSize, pagesItems: ReadonlyArray<readonly CanvasItem[]>): EffectiveSheet {
-  let right = 0
-  let bottom = 0
+/** The outer extent of the content of every page (min of the near side, max of the far side); empty content reaches nothing. */
+function contentExtent(pagesItems: ReadonlyArray<readonly CanvasItem[]>): Extent {
+  const all: Extent = { minX: Infinity, minY: Infinity, maxX: 0, maxY: 0 }
   for (const items of pagesItems) {
     for (const item of items) {
       const extent = extentOf(item)
-      if (extent.right > right) right = extent.right
-      if (extent.bottom > bottom) bottom = extent.bottom
+      if (!extent) continue
+      if (extent.minX < all.minX) all.minX = extent.minX
+      if (extent.minY < all.minY) all.minY = extent.minY
+      if (extent.maxX > all.maxX) all.maxX = extent.maxX
+      if (extent.maxY > all.maxY) all.maxY = extent.maxY
     }
   }
-  // Ink in the workspace margin (5% of the chosen size on each side, where drawing is allowed) does not enlarge the sheet.
-  const width = right > chosen.width * (1 + WORKSPACE_MARGIN_RATIO) ? roundUpStep(right) : chosen.width
-  const height = bottom > chosen.height * (1 + WORKSPACE_MARGIN_RATIO) ? roundUpStep(bottom) : chosen.height
-  return { width, height, enlarged: width > chosen.width || height > chosen.height }
+  return all
+}
+
+/**
+ * One axis of a sheet. `chosen` is the size picked, `current` the size in use now (default: chosen), `extent` how far content reaches.
+ * Needed = chosen, or the extent rounded up to ENLARGE_STEP once content passes chosen plus the workspace margin. The sheet grows to
+ * that only when content lies beyond the current workspace (load, size change, paste, undo, move-to-page); ordinary edits are clamped
+ * to the current workspace so they can only shrink it back toward the chosen size. This keeps the size from creeping with every stroke.
+ */
+export function axisSize(chosen: number, current: number | undefined, extent: number): number {
+  const needed = extent <= chosen * (1 + WORKSPACE_MARGIN_RATIO) ? chosen : roundUpStep(extent)
+  const now = current ?? chosen
+  return Math.max(chosen, extent > now * (1 + WORKSPACE_MARGIN_RATIO) ? needed : Math.min(now, needed))
+}
+
+/** Content further left / up than the 5% workspace margin of a sheet (never moved; the workspace reaches out to it). */
+function reachOf(extent: Extent, width: number, height: number): SheetReach | undefined {
+  const left = Number.isFinite(extent.minX) && -extent.minX > width * WORKSPACE_MARGIN_RATIO ? Math.ceil(-extent.minX) : 0
+  const top = Number.isFinite(extent.minY) && -extent.minY > height * WORKSPACE_MARGIN_RATIO ? Math.ceil(-extent.minY) : 0
+  return left || top ? { left, top } : undefined
+}
+
+/**
+ * The sheet actually used for a fixed page size: the chosen size, enlarged per axis (rounded up to ENLARGE_STEP) so it holds
+ * the content of every page, but only once content passes the chosen size plus the workspace margin (see axisSize for when it grows
+ * and shrinks; pass `current` for ordinary edits). Nothing is moved; `enlarged` tells the UI to say the page stays larger, and
+ * `reach` says how far the workspace extends left / up for content in the margin.
+ */
+export function effectiveSheetSize(chosen: SheetSize, pagesItems: ReadonlyArray<readonly CanvasItem[]>, current?: SheetSize): EffectiveSheet {
+  const extent = contentExtent(pagesItems)
+  const width = axisSize(chosen.width, current?.width, extent.maxX)
+  const height = axisSize(chosen.height, current?.height, extent.maxY)
+  const reach = reachOf(extent, width, height)
+  return { width, height, enlarged: width > chosen.width || height > chosen.height, ...(reach ? { reach } : {}) }
+}
+
+/**
+ * The sheet of the standard page: 2500 wide and `height` (it grows by strips up to SHEET_MAX_HEIGHT), enlarged only for content that
+ * lies beyond that page's workspace (for example drawn on a Wide page, then switched back), so nothing becomes unreachable.
+ * Content of a standard diagram is clamped to its workspace, so default diagrams never change.
+ */
+export function standardSheetSize(height: number, pagesItems: ReadonlyArray<readonly CanvasItem[]>, current?: SheetSize): EffectiveSheet {
+  const extent = contentExtent(pagesItems)
+  const width = axisSize(SHEET_WIDTH, current?.width, extent.maxX)
+  const sheetHeight = extent.maxY > SHEET_MAX_HEIGHT * (1 + WORKSPACE_MARGIN_RATIO) ? axisSize(SHEET_MAX_HEIGHT, current?.height, extent.maxY) : height
+  const reach = reachOf(extent, width, sheetHeight)
+  return { width, height: sheetHeight, enlarged: false, ...(reach ? { reach } : {}) }
 }
 
 /** The sheet of a stored document (for thumbnails of diagrams that are not open): the standard page grown for its content, or the fixed size enlarged for its content. */
@@ -162,7 +232,22 @@ export function sheetSizeOfDocument(doc: { page?: PageSpec & { sheetHeight?: num
   if (!isFixedPageSize(page.size)) {
     let height = SHEET_MIN_HEIGHT
     for (const items of pagesItems) height = Math.max(height, sheetHeightForItems(items, page.sheetHeight ?? SHEET_MIN_HEIGHT))
-    return { width: SHEET_WIDTH, height, enlarged: false }
+    return standardSheetSize(height, pagesItems)
   }
   return effectiveSheetSize(chosenSheetSize(page), pagesItems)
+}
+
+/** True when two page specs describe the same size (so a reload keeps the previous object and nothing re-renders or re-saves). */
+export function samePageSpec(a: PageSpec, b: PageSpec): boolean {
+  return a.size === b.size && a.orient === b.orient && a.width === b.width && a.height === b.height
+}
+
+/** The spec of a diagram with no page size; one shared object so opening a default diagram never looks like a change. */
+export const EMPTY_PAGE_SPEC: PageSpec = Object.freeze({}) as PageSpec
+
+/** `pageSpecOf(page)`, but the previous object when nothing changed and the shared empty spec for no size. */
+export function stablePageSpec(previous: PageSpec, page: PageSpec): PageSpec {
+  const next = pageSpecOf(page)
+  if (samePageSpec(next, previous)) return previous
+  return Object.keys(next).length === 0 ? EMPTY_PAGE_SPEC : next
 }

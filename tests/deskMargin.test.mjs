@@ -62,7 +62,7 @@ test('rubber band keeps zoom hard-clamped', () => {
 })
 
 test('the app stretches while a finger drags and springs back on release', () => {
-  assert.match(app, /gesture\s*\?\s*rubberBandViewport\(viewport, rect\.width, rect\.height, sheetHeightRef\.current, DESK_MARGIN_PX, sheetWidthRef\.current\)/)
+  assert.match(app, /gesture\s*\?\s*rubberBandViewport\(viewport, rect\.width, rect\.height, sheetHeightRef\.current, DESK_MARGIN_PX, sheetWidthRef\.current, fitsWholeSheet\(\)\)/)
   assert.match(app, /settleViewportGesture\(\)/)
   assert.match(app, /const SPRING_BACK_MS = /)
   assert.match(app, /finishSpringBackNow\(\)/)

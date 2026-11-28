@@ -44,6 +44,8 @@ export type SheetExportOptions = {
   lanes?: LaneSettings
   /** The base height marks are laid out on: 1500 (the default) on the standard page, the page height on a fixed page size. Lanes split it, Cornell's summary line sits 300 above it. */
   baseHeight?: number
+  /** The width the marks (Cornell cue column, notebook margin, lane columns) are laid out on: the chosen page width, when the sheet is wider because content keeps it enlarged. Default: the sheet width. */
+  frameWidth?: number
   /** CSS (an @font-face with the font as a data URL) put into the SVG so labels look the same outside the app. Omitted: output is unchanged. */
   embeddedFontCss?: string
 }
@@ -347,9 +349,9 @@ export function buildSheetSvg(rawItems: CanvasItem[], options: SheetExportOption
 }
 
 /** Lane header tints, borders and names as SVG, in sheet units (the same geometry as the sheet layer and canvasLanes). */
-function laneMarkup(lanes: LaneSettings | undefined, width: number, height: number, baseHeight?: number): string {
+function laneMarkup(lanes: LaneSettings | undefined, width: number, height: number, baseHeight?: number, frameWidth?: number): string {
   const dir = laneDir(lanes)
-  const rects = laneRects(lanes, width, height, baseHeight)
+  const rects = laneRects(lanes, width, height, baseHeight, frameWidth)
   const tint = colorWithAlpha(marks.line, 0.22)
   const b = LANE_BORDER_WIDTH
   let out = ''
@@ -407,9 +409,9 @@ function buildSheetSvgInner(rawItems: CanvasItem[], options: SheetExportOptions)
   body += pending
 
   const template = options.transparent ? 'blank' : options.template
-  const frame = { width, baseHeight: options.baseHeight ?? DEFAULT_SHEET_FRAME.baseHeight }
+  const frame = { width: options.frameWidth ?? width, baseHeight: options.baseHeight ?? DEFAULT_SHEET_FRAME.baseHeight }
   let templateMarks = ''
-  if (template === 'lanes') templateMarks = laneMarkup(options.lanes, width, height, options.baseHeight)
+  if (template === 'lanes') templateMarks = laneMarkup(options.lanes, width, height, options.baseHeight, options.frameWidth)
   if (template !== 'blank' && template !== 'lanes') {
     const spacing = Math.round(SPACING * SPACING_FACTOR[options.spacing ?? 'standard'] * 100) / 100
     const lined = `<path d="M0 ${spacing - 0.5}H${spacing}" stroke="${marks.line}" stroke-width="1.25" fill="none"/>`

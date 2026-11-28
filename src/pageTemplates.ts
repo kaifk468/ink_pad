@@ -373,18 +373,20 @@ export function drawPageTemplateOverview(
   marks: PageMarks = PAGE_MARKS_LIGHT,
   lanes?: LaneSettings | null,
   frame: SheetFrame = DEFAULT_SHEET_FRAME,
+  /** The sheet's width in units (the picture scale is pageRect.width / sheetWidth); on a fixed size it can be wider than the frame the marks are laid out on. */
+  sheetWidth: number = frame.width,
 ): void {
   if (template === 'blank') return
   if (template === 'lanes') {
     // Bands and borders only, in the same sheet units as the CSS layer scaled to the minimap (sheet height = page height / scale).
-    const k = pageRect.width / frame.width
+    const k = pageRect.width / sheetWidth
     const w = Math.max(1, LANE_BORDER_WIDTH * k)
     ctx.save()
     ctx.beginPath()
     ctx.rect(pageRect.x, pageRect.y, pageRect.width, pageRect.height)
     ctx.clip()
     const vertical = laneDir(lanes) === 'columns'
-    const rects = laneRects(lanes, frame.width, pageRect.height / k, frame.baseHeight)
+    const rects = laneRects(lanes, sheetWidth, pageRect.height / k, frame.baseHeight, frame.width)
     ctx.fillStyle = colorWithAlpha(marks.line, LANE_HEADER_ALPHA)
     for (const { header } of rects) ctx.fillRect(pageRect.x + header.x * k, pageRect.y + header.y * k, header.width * k, header.height * k)
     ctx.fillStyle = marks.lineStrong
@@ -412,7 +414,7 @@ export function drawPageTemplateOverview(
   ctx.fillRect(pageRect.x, pageRect.y, pageRect.width, pageRect.height)
   if (template === 'cornell') {
     // One-off lines in the same sheet units as the CSS layer, scaled to the minimap.
-    const k = pageRect.width / frame.width
+    const k = pageRect.width / sheetWidth
     const w = Math.max(1, CORNELL_LINE_WIDTH * k)
     ctx.fillStyle = marks.lineStrong
     ctx.fillRect(pageRect.x + cornellCueX(frame) * k, pageRect.y, w, pageRect.height)
@@ -420,7 +422,7 @@ export function drawPageTemplateOverview(
     ctx.fillRect(pageRect.x, pageRect.y + cornellSummaryY(frame) * k, pageRect.width, w)
   }
   if (template === 'notebook') {
-    const k = pageRect.width / frame.width
+    const k = pageRect.width / sheetWidth
     const w = Math.max(1, NOTEBOOK_LINE_WIDTH * k)
     ctx.fillStyle = marks.margin ?? PAGE_MARGIN_COLOR
     ctx.fillRect(pageRect.x + notebookMarginX(frame) * k, pageRect.y, w, pageRect.height)
