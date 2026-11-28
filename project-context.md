@@ -850,3 +850,6 @@ What got there: cached path is the only default (direct limit 0), the whole page
 
 ### 2026-11-28 UI round 8 (ui-polish)
 - Desktop empty-state hint turns light on dark/Chalkboard boards (was dark-on-dark). More shapes tray logo grid uses named tiles (4 columns). Tests: tests/desktop-ui-r8.test.mjs. npm test 1944 pass / 0 fail; build passed; headless walk no console errors. Device check still needed. Report: docs/progress/inkpad-ui-round-8-2026-11-28.md.
+
+### 2026-11-28 UI round 9 (ui-polish)
+Desktop only: options panel docked bottom-left; dock tooltip ring for dark boards; context menu "More actions" split (>8 entries, `splitContextMenuEntries` in src/desktopInput.ts). npm test 2045/0, build ok, headless walk clean. Device checks pending. Report: docs/progress/inkpad-ui-round-9-2026-11-28.md.
