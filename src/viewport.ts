@@ -92,6 +92,16 @@ export function fitViewportToBounds(
   }
 }
 
+/**
+ * Fit width: the scale at which the page (sheet) plus the desk margin on each side fills the window's width. The canvas y at the
+ * top of the current view stays at the top; the sheet is centred horizontally. The caller applies the usual zoom clamps.
+ */
+export function fitWidthViewport(viewport: Viewport, viewportWidth: number, bounds: ViewBounds, deskMarginPx = DESK_MARGIN_PX): Viewport {
+  const scale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.max(1, viewportWidth - deskMarginPx * 2) / Math.max(1, bounds.width)))
+  const topY = -viewport.offsetY / viewport.scale
+  return { scale, offsetX: (viewportWidth - bounds.width * scale) / 2 - bounds.x * scale, offsetY: -topY * scale }
+}
+
 export type ViewInsets = { left: number; top: number; right: number; bottom: number }
 
 /** Desktop screen space covered by the left panel, top bar and bottom dock; fits keep the drawing clear of them. */

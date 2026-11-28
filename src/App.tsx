@@ -129,7 +129,7 @@ import type { TextAlign, TextFontId } from './canvasModel'
 import { useDocuments } from './app/useDocuments'
 import { newDiagramUsesHandFont } from './newDiagramChoice'
 import { SHAPE_RECOGNITION_HOLD_MS, recognizeClosedShapeOnHold, recognizeClosedShapeStroke } from './shapeRecognition'
-import { DEFAULT_ZOOM, INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM, SHEET_HEIGHT, SHEET_MIN_HEIGHT, SHEET_WIDTH, centerViewportOnPoint, nextSheetHeight, normalizeSheetHeight, sheetBoundsFor, workspaceBoundsFor, clampPointToBounds, clampTranslationToBounds, clampViewportToSheet, clampViewportToStack, rubberBandViewportStack, panViewport, rubberBandViewport, DESK_MARGIN_PX, getCoverScale, getInitialViewport, clipSegmentToBounds, fitViewportToBounds, fitViewportToBoundsInset, DESKTOP_FIT_INSETS, getMinimapGeometry, isPointWithinBounds, minimapToCanvasPoint, type MinimapGeometry, type ViewBounds, type StackSpan, type Viewport, screenToCanvasPoint } from './viewport'
+import { DEFAULT_ZOOM, INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM, SHEET_HEIGHT, SHEET_MIN_HEIGHT, SHEET_WIDTH, centerViewportOnPoint, nextSheetHeight, normalizeSheetHeight, sheetBoundsFor, workspaceBoundsFor, clampPointToBounds, clampTranslationToBounds, clampViewportToSheet, clampViewportToStack, rubberBandViewportStack, panViewport, rubberBandViewport, DESK_MARGIN_PX, getCoverScale, getInitialViewport, clipSegmentToBounds, fitViewportToBounds, fitViewportToBoundsInset, fitWidthViewport, DESKTOP_FIT_INSETS, getMinimapGeometry, isPointWithinBounds, minimapToCanvasPoint, type MinimapGeometry, type ViewBounds, type StackSpan, type Viewport, screenToCanvasPoint } from './viewport'
 import { activeSwitchShift, pageBreakLabel, pageBreakLabelColor, pageIndexAtY, pageOffsetY, pagePillText, sameStackKey, stackBounds, stackSheetPages, stackStride, visibleStackPages, type StackKey } from './pageStack'
 import { itemBottom, sheetHeightForItems } from './sheetGrowth'
 import { chosenSheetSize, effectiveSheetSize, EMPTY_PAGE_SPEC, isFixedPageSize, knownPageSize, pageSizeLabel, pageSpecFor, PAGE_SIZES, samePageSpec, stablePageSpec, standardSheetSize, type PageOrient, type PageSizeWord, type PageSpec } from './pageSize'
@@ -4127,6 +4127,14 @@ function App() {
       : fitViewportToBounds(sheet, rect.width, rect.height, 24))
   }
 
+  /** Fit width (Shift+4, the zoom menu, the palette): the page width plus the desk margin fills the window; the top of the view stays. */
+  const fitWidthView = () => {
+    if (navigationSettingsRef.current.zoomLocked) return
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!rect || rect.width <= 0 || rect.height <= 0) return
+    applyViewport(fitWidthViewport(viewportRef.current, rect.width, sheetBoundsRef.current, DESK_MARGIN_PX))
+  }
+
   /** Desktop Ctrl+0 and the % readout: 100% zoom around the centre of the current view. */
   const zoomToActualSize = () => {
     if (navigationSettingsRef.current.zoomLocked) return
@@ -4155,6 +4163,7 @@ function App() {
     if (choice.kind === 'level') zoomToPercent(choice.percent)
     else if (choice.kind === 'fitDrawing') { if (inputMode === 'desktop') zoomToFitDesktop(); else fitDrawingView() }
     else if (choice.kind === 'fitPage') fitPageView()
+    else if (choice.kind === 'fitWidth') fitWidthView()
     else zoomToSelection()
   }
 
@@ -6389,6 +6398,7 @@ function App() {
     ...(Object.keys(PAGE_SIZES) as Array<keyof typeof PAGE_SIZES>).flatMap((word) => (['portrait', 'landscape'] as const).map((orient) => ({ id: `page:size:${word}:${orient}`, label: `Page size: ${pageSizeLabel(word, orient)}`, group: 'Pages', keywords: `page size paper sheet ${word} ${PAGE_SIZES[word].label.toLowerCase()} ${orient} print slide`, run: () => { setPageSize(word, orient) } }))),
     { id: 'page:size:custom', label: 'Page size: Custom…', group: 'Pages', keywords: 'page size paper sheet custom width height dimensions menu', run: () => { setMenuTarget('page'); setMenuRequest((count) => count + 1) } },
     { id: 'view:fitPage', label: 'Fit page', group: 'View', keywords: 'zoom whole page sheet screen fit', run: fitPageView },
+    { id: 'view:fitWidth', label: 'Fit width', group: 'View', keywords: 'zoom page width window fill scroll', run: fitWidthView },
     ...(['faint', 'normal', 'bold'] as const).map((strength) => ({ id: `setting:marks:${strength}`, label: `Marks: ${strength[0].toUpperCase()}${strength.slice(1)}`, group: 'Settings', keywords: 'marks dots lines strength projector contrast board', run: () => chooseMarkStrength(strength) })),
     // Always last: equal search scores keep list order, so commands stay above diagrams. Opening goes through the Library's own open function (the open diagram is saved first).
     ...diagramPaletteEntries(library, folders, currentDocId).map((entry) => ({ ...entry, run: () => { const id = diagramIdFromEntry(entry.id); if (id) void openStoredDiagram(id) } })),
@@ -6598,6 +6608,7 @@ function App() {
       case 'zoomFit': zoomToFitDesktop(); return true
       case 'zoomSelection': zoomToSelection(); return true
       case 'zoomPage': fitPageView(); return true
+      case 'zoomWidth': fitWidthView(); return true
       case 'focus': return startFocus()
       case 'flip': return currentSelectionKeys().size > 0 ? (flipSelection(command.axis), true) : false
       case 'pagePrev': goToPage(pageIndexRef.current - 1); return true
