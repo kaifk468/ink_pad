@@ -23,9 +23,9 @@ export const LANE_DEFAULT_COUNT = 4
 export const LANE_MIN_COUNT = 2
 export const LANE_MAX_COUNT = 8
 export const LANE_NAME_MAX_LENGTH = 40
-/** The first sheet height; rows lanes split this into `count` bands and repeat below it. */
+/** The first sheet height of the standard page (a fixed page size passes its own height instead); rows lanes split it into `count` bands and repeat below it. */
 export const LANE_ROWS_BASE_HEIGHT = 1500
-/** The sheet width (SHEET_WIDTH in viewport.ts); columns lanes split it. */
+/** The standard sheet width (SHEET_WIDTH in viewport.ts); columns lanes split the sheet width (a fixed page size passes its own). */
 export const LANE_COLUMNS_WIDTH = 2500
 export const LANE_ROWS_HEADER_WIDTH = 180
 export const LANE_COLUMNS_HEADER_HEIGHT = 120
@@ -75,12 +75,12 @@ export function laneFit(settings: LaneSettings | undefined | null): boolean {
 }
 
 /** Height of one lane in rows mode, and width of one lane in columns mode. */
-export function laneSize(settings: LaneSettings | undefined | null): number {
-  return (laneDir(settings) === 'columns' ? LANE_COLUMNS_WIDTH : LANE_ROWS_BASE_HEIGHT) / laneCount(settings)
+export function laneSize(settings: LaneSettings | undefined | null, sheetWidth: number = LANE_COLUMNS_WIDTH, baseHeight: number = LANE_ROWS_BASE_HEIGHT): number {
+  return (laneDir(settings) === 'columns' ? sheetWidth : baseHeight) / laneCount(settings)
 }
 
 /** Every lane of a sheet with its header and body rectangles, in sheet units. */
-export function laneRects(settings: LaneSettings | undefined | null, sheetWidth: number, sheetHeight: number): LaneRect[] {
+export function laneRects(settings: LaneSettings | undefined | null, sheetWidth: number, sheetHeight: number, baseHeight: number = LANE_ROWS_BASE_HEIGHT): LaneRect[] {
   const count = laneCount(settings)
   const names = laneNames(settings)
   const out: LaneRect[] = []
@@ -95,8 +95,8 @@ export function laneRects(settings: LaneSettings | undefined | null, sheetWidth:
     }
     return out
   }
-  const height = LANE_ROWS_BASE_HEIGHT / count
-  // 1500 / count tall lanes continue down the sheet; when the sheet height is not a whole number of lanes (2000, 2500) the last lane is cut at the sheet's bottom edge.
+  const height = baseHeight / count
+  // baseHeight (1500 on the standard page, the page height on a fixed size) / count tall lanes continue down the sheet; when the sheet height is not a whole number of lanes (2000, 2500) the last lane is cut at the sheet's bottom edge.
   const total = Math.max(1, Math.ceil(sheetHeight / height - 1e-9))
   const headerWidth = Math.min(LANE_ROWS_HEADER_WIDTH, sheetWidth)
   for (let slot = 0; slot < total; slot += 1) {
@@ -116,8 +116,8 @@ export function laneRects(settings: LaneSettings | undefined | null, sheetWidth:
 }
 
 /** The lane whose band holds the point (x, y), or null outside the sheet. */
-export function laneAt(settings: LaneSettings | undefined | null, sheetWidth: number, sheetHeight: number, x: number, y: number): LaneRect | null {
-  for (const rect of laneRects(settings, sheetWidth, sheetHeight)) {
+export function laneAt(settings: LaneSettings | undefined | null, sheetWidth: number, sheetHeight: number, x: number, y: number, baseHeight: number = LANE_ROWS_BASE_HEIGHT): LaneRect | null {
+  for (const rect of laneRects(settings, sheetWidth, sheetHeight, baseHeight)) {
     const { lane } = rect
     if (x >= lane.x && x < lane.x + lane.width && y >= lane.y && y < lane.y + lane.height) return rect
   }

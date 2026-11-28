@@ -22,6 +22,12 @@ What got there: cached path is the only default (direct limit 0), the whole page
 
 ## Current Status — 2026-11-06
 
+### 2026-11-28 — Round 13 page sizes, part A foundation (branch `desktop-20x`, not pushed)
+- Implemented: per-diagram page size (#326, #328, #329, #330 foundation). Saved page fields `size` / `orient` / `width` / `height` (additive, version unchanged; unknown words kept, invalid values mark the parse lossy). New `src/pageSize.ts` (size table, `pageSizeDims`, `effectiveSheetSize`, `sheetSizeOfDocument`, labels); `viewport.ts` sheet / workspace / clamp / rubber band / initial view / overview take a sheet width (old defaults kept); App holds `pageSpec`, `sheetWidth`, `sheetFrame`, `setPageSize(size, orient?, custom?)`; a fixed size never grows and is enlarged per axis (round up to 50) to hold the content of every page (recomputed on load, size change and each commit). Cornell (cue 28% of width, summary at base height - 300), notebook margin (max 15% of width), lanes, lane fit, ruled text, minimap marks and SVG export marks use the sheet frame; exports, PNG / SVG / PDF bounds use the effective sheet. Fit page: Shift+3, zoom menu, palette; Slide / Slide 4:3 fit each whole page in present mode. Temporary palette entries "Page size: ..." (group Pages) until the picker exists.
+- Checks run: npm test 2065 pass / 0 fail, npm run build ok; `tests/pageSize.test.mjs` covers the format round trip, sizes, effective sheet, viewport, Cornell / lanes on A4 and Slide, wiring.
+- Not verified: everything on the tablet / desktop screen (no S Pen, no real viewport), the pen-writing benchmark (not run headlessly). Known: a new diagram always starts on the standard page; lane / Cornell marks use the effective (possibly enlarged) width.
+- Next: picker UI in the menu (#327), page PDF (#331), new-diagram chooser size.
+
 ### 2026-11-28 — Autonomous feature round 12: canvas focus continues (branch `desktop-20x`, synced to `ui-polish`)
 - Commits b5d848f..(this entry). Candidates #296-#325, decisions and acceptance criteria: docs/feature-backlog.md "Round 12". Opus planned, merged, reviewed and walked; six Sonnet agents built (five in parallel worktrees, then one on top), one Sonnet agent fixed the review findings. UI round 7 from the UI job merged in (f47996f).
 - Built (user problem → what the user can do):

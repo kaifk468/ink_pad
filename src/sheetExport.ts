@@ -16,7 +16,7 @@ import { isPlainRectangle, roundedCornerRadius } from './roundedCorners'
 import { connectorEndLabelFontSize, connectorEndLabelLayouts } from './connectorEndLabels'
 import { boardPalette } from './boardStyle'
 import { LANE_BORDER_WIDTH, laneDir, laneLabel, laneRects, type LaneSettings } from './canvasLanes'
-import { NOTEBOOK_HEADER_Y, NOTEBOOK_MARGIN_X, PAGE_MARGIN_COLOR, adjustMarks, colorWithAlpha, markStrength } from './pageTemplates'
+import { CORNELL_HEADER_Y, DEFAULT_SHEET_FRAME, NOTEBOOK_HEADER_Y, PAGE_MARGIN_COLOR, cornellCueX, cornellSummaryY, notebookMarginX, adjustMarks, colorWithAlpha, markStrength } from './pageTemplates'
 import { resolveItemForBoard } from './boardColors'
 
 /** What the sheet is ruled with: blank, lined, dotted (the template) or grid, isometric, cornell (the canvas types). */
@@ -42,6 +42,8 @@ export type SheetExportOptions = {
   marks?: string
   /** Lane settings of the Lanes canvas (bands, borders and header names are drawn only when `template` is 'lanes'). */
   lanes?: LaneSettings
+  /** The base height marks are laid out on: 1500 (the default) on the standard page, the page height on a fixed page size. Lanes split it, Cornell's summary line sits 300 above it. */
+  baseHeight?: number
   /** CSS (an @font-face with the font as a data URL) put into the SVG so labels look the same outside the app. Omitted: output is unchanged. */
   embeddedFontCss?: string
 }
@@ -345,9 +347,9 @@ export function buildSheetSvg(rawItems: CanvasItem[], options: SheetExportOption
 }
 
 /** Lane header tints, borders and names as SVG, in sheet units (the same geometry as the sheet layer and canvasLanes). */
-function laneMarkup(lanes: LaneSettings | undefined, width: number, height: number): string {
+function laneMarkup(lanes: LaneSettings | undefined, width: number, height: number, baseHeight?: number): string {
   const dir = laneDir(lanes)
-  const rects = laneRects(lanes, width, height)
+  const rects = laneRects(lanes, width, height, baseHeight)
   const tint = colorWithAlpha(marks.line, 0.22)
   const b = LANE_BORDER_WIDTH
   let out = ''
@@ -405,8 +407,9 @@ function buildSheetSvgInner(rawItems: CanvasItem[], options: SheetExportOptions)
   body += pending
 
   const template = options.transparent ? 'blank' : options.template
+  const frame = { width, baseHeight: options.baseHeight ?? DEFAULT_SHEET_FRAME.baseHeight }
   let templateMarks = ''
-  if (template === 'lanes') templateMarks = laneMarkup(options.lanes, width, height)
+  if (template === 'lanes') templateMarks = laneMarkup(options.lanes, width, height, options.baseHeight)
   if (template !== 'blank' && template !== 'lanes') {
     const spacing = Math.round(SPACING * SPACING_FACTOR[options.spacing ?? 'standard'] * 100) / 100
     const lined = `<path d="M0 ${spacing - 0.5}H${spacing}" stroke="${marks.line}" stroke-width="1.25" fill="none"/>`
@@ -430,11 +433,11 @@ function buildSheetSvgInner(rawItems: CanvasItem[], options: SheetExportOptions)
     }
     if (template === 'notebook') {
       // Margin line and header line in sheet units from the top-left (they do not move when the sheet grows); the ruled lines are the pattern.
-      templateMarks = `<rect x="${NOTEBOOK_MARGIN_X}" y="0" width="2" height="${height}" fill="${marks.margin}"/><rect x="0" y="${NOTEBOOK_HEADER_Y}" width="${width}" height="2" fill="${marks.lineStrong}"/>`
+      templateMarks = `<rect x="${notebookMarginX(frame)}" y="0" width="2" height="${height}" fill="${marks.margin}"/><rect x="0" y="${NOTEBOOK_HEADER_Y}" width="${width}" height="2" fill="${marks.lineStrong}"/>`
     }
     if (template === 'cornell') {
       // Cue column, header band and summary line in sheet units from the top-left (they do not move when the sheet grows).
-      templateMarks = `<rect x="700" y="0" width="2" height="${height}" fill="${marks.lineStrong}"/><rect x="0" y="160" width="${width}" height="2" fill="${marks.lineStrong}"/><rect x="0" y="1200" width="${width}" height="2" fill="${marks.lineStrong}"/>`
+      templateMarks = `<rect x="${cornellCueX(frame)}" y="0" width="2" height="${height}" fill="${marks.lineStrong}"/><rect x="0" y="${CORNELL_HEADER_Y}" width="${width}" height="2" fill="${marks.lineStrong}"/><rect x="0" y="${cornellSummaryY(frame)}" width="${width}" height="2" fill="${marks.lineStrong}"/>`
     }
   }
   const sheet = options.transparent ? '' : `<rect width="${width}" height="${height}" fill="${esc(options.backgroundColor)}"/>`

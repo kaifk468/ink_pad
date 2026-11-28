@@ -9,10 +9,10 @@ const app = await readAppSource()
 const controls = await readFile(new URL('../src/app/ZoomControls.tsx', import.meta.url), 'utf8')
 const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8')
 
-test('zoom menu offers 50/100/150/200, Fit drawing and Fit selection in order', () => {
+test('zoom menu offers 50/100/150/200, Fit drawing, Fit page and Fit selection in order', () => {
   assert.deepEqual([...ZOOM_MENU_LEVELS], [50, 100, 150, 200])
   const items = zoomMenuItems({ locked: false, hasSelection: true, desktop: false })
-  assert.deepEqual(items.map((item) => item.label), ['50%', '100%', '150%', '200%', 'Fit drawing', 'Fit selection'])
+  assert.deepEqual(items.map((item) => item.label), ['50%', '100%', '150%', '200%', 'Fit drawing', 'Fit page', 'Fit selection'])
   assert.deepEqual(items[1].choice, { kind: 'level', percent: 100 })
   assert.ok(items.every((item) => !item.disabled))
 })

@@ -1,7 +1,7 @@
-/** The zoom menu opened from the % readout: fixed zoom levels, Fit drawing and Fit selection. */
+/** The zoom menu opened from the % readout: fixed zoom levels, Fit drawing, Fit page and Fit selection. */
 export const ZOOM_MENU_LEVELS = [50, 100, 150, 200] as const
 
-export type ZoomMenuChoice = { kind: 'level'; percent: number } | { kind: 'fitDrawing' } | { kind: 'fitSelection' }
+export type ZoomMenuChoice = { kind: 'level'; percent: number } | { kind: 'fitDrawing' } | { kind: 'fitPage' } | { kind: 'fitSelection' }
 
 export type ZoomMenuItem = { id: string; label: string; hint?: string; disabled: boolean; choice: ZoomMenuChoice }
 
@@ -11,6 +11,7 @@ export function zoomMenuItems(options: { locked: boolean; hasSelection: boolean;
   return [
     ...ZOOM_MENU_LEVELS.map((percent): ZoomMenuItem => ({ id: `zoom:${percent}`, label: `${percent}%`, disabled: locked, choice: { kind: 'level', percent } })),
     { id: 'zoom:fit-drawing', label: 'Fit drawing', ...(desktop ? { hint: 'Shift+1' } : {}), disabled: locked, choice: { kind: 'fitDrawing' } },
+    { id: 'zoom:fit-page', label: 'Fit page', ...(desktop ? { hint: 'Shift+3' } : {}), disabled: locked, choice: { kind: 'fitPage' } },
     { id: 'zoom:fit-selection', label: 'Fit selection', ...(desktop ? { hint: 'Shift+2' } : {}), disabled: locked || !hasSelection, choice: { kind: 'fitSelection' } },
   ]
 }

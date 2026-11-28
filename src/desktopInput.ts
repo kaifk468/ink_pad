@@ -256,6 +256,7 @@ export type KeyCommand =
   | { kind: 'zoomReset' }
   | { kind: 'zoomFit' }
   | { kind: 'zoomSelection' }
+  | { kind: 'zoomPage' }
   | { kind: 'focus' }
   | { kind: 'flip'; axis: 'horizontal' | 'vertical' }
   | { kind: 'pagePrev' }
@@ -365,6 +366,8 @@ export function keyCommand(event: KeyInput, mode: InputMode): KeyCommand | null 
   if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
     if (event.code === 'Digit1' || event.code === 'Numpad1') return event.repeat ? null : { kind: 'zoomFit' }
     if (event.code === 'Digit2' || event.code === 'Numpad2') return event.repeat ? null : { kind: 'zoomSelection' }
+    // Shift+3 fits the whole page (sheet) on screen.
+    if (event.code === 'Digit3' || event.code === 'Numpad3') return event.repeat ? null : { kind: 'zoomPage' }
     // Shift+F fades everything not linked to the selection (focus mode).
     if (event.code === 'KeyF') return event.repeat ? null : { kind: 'focus' }
     // Shift+H / Shift+V flip the selection (plain h / v are not tool keys; Ctrl+H is find and replace, which has its own branch above).

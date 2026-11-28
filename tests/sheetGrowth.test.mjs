@@ -111,8 +111,8 @@ test('the grown heights a document accepts match the viewport rules', () => {
 test('the app wires growth to a pen lift, the saved page, the sheet layer and the map', () => {
   assert.match(appSource, /const growSheetForNewestItem = \(\) =>/)
   assert.match(appSource, /queueMicrotask\(growSheetForNewestItem\)/)
-  assert.match(appSource, /sheetHeight: sheetHeightRef\.current/)
-  assert.match(appSource, /sheetHeightForItems\(strokesRef\.current, normalizeSheetHeight\(loaded\.page\.sheetHeight\)\)/)
-  assert.match(appSource, /height: 108 \+ \(sheetHeight - SHEET_MIN_HEIGHT\) \* 0\.06/)
+  assert.match(appSource, /sheetHeight: defaultSheetHeightRef\.current/)
+  assert.match(appSource, /sheetHeightForItems\(slot\.items, normalizeSheetHeight\(loaded\.page\.sheetHeight\)\)/)
+  assert.match(appSource, /108 \+ Math\.max\(0, sheetHeight - SHEET_MIN_HEIGHT\) \* 0\.06/)
   assert.doesNotMatch(appSource, /\bWORKSPACE_BOUNDS\b|\bSHEET_BOUNDS\b/, 'fixed bounds would ignore the grown page')
 })

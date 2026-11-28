@@ -404,7 +404,7 @@ test('wiring: the page fields flow through the open diagram, saves, exports and 
   assert.match(app, /pageMarksRef\.current = loaded\.page\.marks[\s\S]{0,80}setPageMarks\(loaded\.page\.marks\)/)
   assert.match(app, /pageLanesRef\.current = loaded\.page\.lanes[\s\S]{0,80}setPageLanes\(loaded\.page\.lanes\)/)
   assert.match(documents, /marks: page\.marks,\s*lanes: page\.lanes,/)
-  assert.match(documents, /canvas: page\.canvas, marks: page\.marks, lanes: page\.lanes, items:/)
+  assert.match(documents, /canvas: page\.canvas, marks: page\.marks, lanes: page\.lanes, size: page\.size, orient: page\.orient, width: page\.width, height: page\.height, items:/)
   assert.match(documents, /\.\.\.\(page\.marks \? \{ marks: page\.marks \} : \{\}\)/)
   assert.match(documents, /\.\.\.\(page\.lanes \? \{ lanes: page\.lanes \} : \{\}\)/)
   // A new diagram inherits the lanes only together with the canvas.
@@ -421,7 +421,7 @@ test('wiring: the page fields flow through the open diagram, saves, exports and 
 
 test('wiring: lane names are React children of the sheet layer, rendered from laneLabel in sheet units only for Lanes', () => {
   assert.match(app, /className="sheet-layer"[^>]*>\s*\{canvasType === 'lanes' && laneHeaderLabels\}\s*<\/div>/)
-  assert.match(app, /laneRects\(pageLanes, SHEET_WIDTH, sheetHeight\)/)
+  assert.match(app, /laneRects\(pageLanes, sheetWidth, sheetHeight, sheetFrame\.baseHeight\)/)
   assert.match(app, /className="lane-label"/)
 })
 
@@ -471,7 +471,7 @@ test('an exported lanes SVG with content only at x >= 300 keeps the lane name in
   const at = label[0].match(/translate\(([-\d.]+)[ ,]+([-\d.]+)\)/) ?? label[0].match(/x="([-\d.]+)"[^>]*y="([-\d.]+)"/)
   assert.ok(at && Number(at[1]) >= box[0] && Number(at[1]) <= box[0] + box[2], 'inside the viewBox')
   const documents = await read('app/useDocuments.ts')
-  assert.match(documents, /canvasType === 'lanes' \? boundsWithLaneHeaders\(contentBounds, page\.lanes, SHEET_WIDTH, sheetHeight\)/)
+  assert.match(documents, /canvasType === 'lanes' \? boundsWithLaneHeaders\(contentBounds, page\.lanes, sheet\.width, sheetHeight\)/)
 })
 
 test('a new diagram from the file panel inherits lane direction, count and fit but never names, and only on a lanes canvas', async () => {

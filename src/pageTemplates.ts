@@ -1,5 +1,5 @@
 import type { CanvasType } from './canvasTypes'
-import { LANE_BORDER_WIDTH, LANE_COLUMNS_HEADER_HEIGHT, LANE_COLUMNS_WIDTH, LANE_ROWS_HEADER_WIDTH, laneDir, laneRects, laneSize, type LaneSettings } from './canvasLanes'
+import { LANE_BORDER_WIDTH, LANE_COLUMNS_HEADER_HEIGHT, LANE_ROWS_HEADER_WIDTH, laneDir, laneRects, laneSize, type LaneSettings } from './canvasLanes'
 import { parseHex } from './colorUtils'
 
 export type PageTemplate = 'blank' | 'lined' | 'dotted'
@@ -94,6 +94,20 @@ export const CORNELL_SHEET_WIDTH = 2500
 export const CORNELL_CUE_X = 700
 export const CORNELL_HEADER_Y = 160
 export const CORNELL_SUMMARY_Y = 1200
+/** Cornell's cue column is this share of the sheet width; the summary line sits this far above the bottom of the base height. */
+export const CORNELL_CUE_RATIO = 0.28
+export const CORNELL_SUMMARY_FROM_BOTTOM = 300
+/** The notebook margin line stays at NOTEBOOK_MARGIN_X but never further right than this share of the sheet width. */
+export const NOTEBOOK_MARGIN_MAX_RATIO = 0.15
+/**
+ * The sheet the marks are laid out on: its width and its base height (the first 1500 units on the standard growing page, the
+ * page height on a fixed page size). Lanes split the base height / width, Cornell puts its summary line at base height - 300.
+ */
+export type SheetFrame = { width: number; baseHeight: number }
+export const DEFAULT_SHEET_FRAME: SheetFrame = { width: CORNELL_SHEET_WIDTH, baseHeight: 1500 }
+export const cornellCueX = (frame: SheetFrame = DEFAULT_SHEET_FRAME): number => Math.round(frame.width * CORNELL_CUE_RATIO)
+export const cornellSummaryY = (frame: SheetFrame = DEFAULT_SHEET_FRAME): number => frame.baseHeight - CORNELL_SUMMARY_FROM_BOTTOM
+export const notebookMarginX = (frame: SheetFrame = DEFAULT_SHEET_FRAME): number => Math.min(NOTEBOOK_MARGIN_X, Math.round(frame.width * NOTEBOOK_MARGIN_MAX_RATIO))
 const CORNELL_LINE_WIDTH = 2
 export type PageSpacing = 'narrow' | 'standard' | 'wide'
 export const PAGE_SPACINGS: readonly PageSpacing[] = ['narrow', 'standard', 'wide']
@@ -239,17 +253,17 @@ export type SheetLayerElement = { style: { transform: string; backgroundColor: s
  * Pixels in the CSS are sheet units because the layer is scaled by its transform.
  */
 type TemplateCss = Pick<SheetLayerState, 'backgroundImage' | 'backgroundSize' | 'backgroundPosition'>
-let lastTemplateCss: { template: CanvasType; spacing: PageSpacing; marks: PageMarks; lanes: LaneSettings | null | undefined; css: TemplateCss } | null = null
+let lastTemplateCss: { template: CanvasType; spacing: PageSpacing; marks: PageMarks; lanes: LaneSettings | null | undefined; width: number; baseHeight: number; css: TemplateCss } | null = null
 /** The CSS of a template. The last result is reused while the arguments are the same objects, so a repaint frame builds no strings. */
-export function getPageTemplateCss(template: CanvasType, spacing: PageSpacing = DEFAULT_PAGE_SPACING, marks: PageMarks = PAGE_MARKS_LIGHT, lanes?: LaneSettings | null): TemplateCss {
+export function getPageTemplateCss(template: CanvasType, spacing: PageSpacing = DEFAULT_PAGE_SPACING, marks: PageMarks = PAGE_MARKS_LIGHT, lanes?: LaneSettings | null, frame: SheetFrame = DEFAULT_SHEET_FRAME): TemplateCss {
   const last = lastTemplateCss
-  if (last && last.template === template && last.spacing === spacing && last.marks === marks && last.lanes === lanes) return last.css
-  const css = buildPageTemplateCss(template, spacing, marks, lanes)
-  lastTemplateCss = { template, spacing, marks, lanes, css }
+  if (last && last.template === template && last.spacing === spacing && last.marks === marks && last.lanes === lanes && last.width === frame.width && last.baseHeight === frame.baseHeight) return last.css
+  const css = buildPageTemplateCss(template, spacing, marks, lanes, frame)
+  lastTemplateCss = { template, spacing, marks, lanes, width: frame.width, baseHeight: frame.baseHeight, css }
   return css
 }
 
-function buildPageTemplateCss(template: CanvasType, spacing: PageSpacing, marks: PageMarks, lanes?: LaneSettings | null): TemplateCss {
+function buildPageTemplateCss(template: CanvasType, spacing: PageSpacing, marks: PageMarks, lanes: LaneSettings | null | undefined, frame: SheetFrame): TemplateCss {
   const units = pageSpacingUnits(spacing)
   const tile = `${units}px ${units}px`
   if (template === 'lined') {
@@ -283,10 +297,12 @@ function buildPageTemplateCss(template: CanvasType, spacing: PageSpacing, marks:
   if (template === 'cornell') {
     const band = (from: number) => `${marks.lineStrong} ${from}px, ${marks.lineStrong} ${from + CORNELL_LINE_WIDTH}px, transparent ${from + CORNELL_LINE_WIDTH}px`
     const lineTop = units - 1.125
+    const cueX = cornellCueX(frame)
+    const summaryY = cornellSummaryY(frame)
     return {
       backgroundImage: [
-        `linear-gradient(to right, transparent ${CORNELL_CUE_X}px, ${band(CORNELL_CUE_X)})`,
-        `linear-gradient(to bottom, transparent ${CORNELL_HEADER_Y}px, ${band(CORNELL_HEADER_Y)}, transparent ${CORNELL_SUMMARY_Y}px, ${band(CORNELL_SUMMARY_Y)})`,
+        `linear-gradient(to right, transparent ${cueX}px, ${band(cueX)})`,
+        `linear-gradient(to bottom, transparent ${CORNELL_HEADER_Y}px, ${band(CORNELL_HEADER_Y)}, transparent ${summaryY}px, ${band(summaryY)})`,
         `linear-gradient(to bottom, transparent ${lineTop}px, ${marks.line} ${lineTop}px)`,
       ].join(', '),
       backgroundSize: ['100% 100%', '100% 100%', tile].join(', '),
@@ -295,10 +311,11 @@ function buildPageTemplateCss(template: CanvasType, spacing: PageSpacing, marks:
   if (template === 'notebook') {
     const lineTop = units - 1.125
     const margin = marks.margin ?? PAGE_MARGIN_COLOR
+    const marginX = notebookMarginX(frame)
     const band = (color: string, from: number) => `${color} ${from}px, ${color} ${from + NOTEBOOK_LINE_WIDTH}px, transparent ${from + NOTEBOOK_LINE_WIDTH}px`
     return {
       backgroundImage: [
-        `linear-gradient(to right, transparent ${NOTEBOOK_MARGIN_X}px, ${band(margin, NOTEBOOK_MARGIN_X)})`,
+        `linear-gradient(to right, transparent ${marginX}px, ${band(margin, marginX)})`,
         `linear-gradient(to bottom, transparent ${NOTEBOOK_HEADER_Y}px, ${band(marks.lineStrong, NOTEBOOK_HEADER_Y)})`,
         `linear-gradient(to bottom, transparent ${lineTop}px, ${marks.line} ${lineTop}px)`,
       ].join(', '),
@@ -306,7 +323,7 @@ function buildPageTemplateCss(template: CanvasType, spacing: PageSpacing, marks:
     }
   }
   if (template === 'lanes') {
-    const size = laneSize(lanes)
+    const size = laneSize(lanes, frame.width, frame.baseHeight)
     const tint = colorWithAlpha(marks.line, LANE_HEADER_ALPHA)
     const edge = (from: number) => `${marks.lineStrong} ${from}px, ${marks.lineStrong} ${from + LANE_BORDER_WIDTH}px, transparent ${from + LANE_BORDER_WIDTH}px`
     if (laneDir(lanes) === 'columns') {
@@ -334,8 +351,8 @@ export function getSheetLayerTransform(viewport: SheetLayerViewport): string {
   return `translate3d(${viewport.offsetX}px, ${viewport.offsetY}px, 0) scale(${viewport.scale})`
 }
 
-export function getSheetLayerState(template: CanvasType, backgroundColor: string, viewport: SheetLayerViewport, spacing: PageSpacing = DEFAULT_PAGE_SPACING, marks: PageMarks = PAGE_MARKS_LIGHT, lanes?: LaneSettings | null): SheetLayerState {
-  const css = getPageTemplateCss(template, spacing, marks, lanes)
+export function getSheetLayerState(template: CanvasType, backgroundColor: string, viewport: SheetLayerViewport, spacing: PageSpacing = DEFAULT_PAGE_SPACING, marks: PageMarks = PAGE_MARKS_LIGHT, lanes?: LaneSettings | null, frame: SheetFrame = DEFAULT_SHEET_FRAME): SheetLayerState {
+  const css = getPageTemplateCss(template, spacing, marks, lanes, frame)
   return { transform: getSheetLayerTransform(viewport), backgroundColor, backgroundImage: css.backgroundImage, backgroundSize: css.backgroundSize, ...(css.backgroundPosition !== undefined ? { backgroundPosition: css.backgroundPosition } : {}) }
 }
 
@@ -355,18 +372,19 @@ export function drawPageTemplateOverview(
   pageRect: { x: number; y: number; width: number; height: number },
   marks: PageMarks = PAGE_MARKS_LIGHT,
   lanes?: LaneSettings | null,
+  frame: SheetFrame = DEFAULT_SHEET_FRAME,
 ): void {
   if (template === 'blank') return
   if (template === 'lanes') {
     // Bands and borders only, in the same sheet units as the CSS layer scaled to the minimap (sheet height = page height / scale).
-    const k = pageRect.width / LANE_COLUMNS_WIDTH
+    const k = pageRect.width / frame.width
     const w = Math.max(1, LANE_BORDER_WIDTH * k)
     ctx.save()
     ctx.beginPath()
     ctx.rect(pageRect.x, pageRect.y, pageRect.width, pageRect.height)
     ctx.clip()
     const vertical = laneDir(lanes) === 'columns'
-    const rects = laneRects(lanes, LANE_COLUMNS_WIDTH, pageRect.height / k)
+    const rects = laneRects(lanes, frame.width, pageRect.height / k, frame.baseHeight)
     ctx.fillStyle = colorWithAlpha(marks.line, LANE_HEADER_ALPHA)
     for (const { header } of rects) ctx.fillRect(pageRect.x + header.x * k, pageRect.y + header.y * k, header.width * k, header.height * k)
     ctx.fillStyle = marks.lineStrong
@@ -394,18 +412,18 @@ export function drawPageTemplateOverview(
   ctx.fillRect(pageRect.x, pageRect.y, pageRect.width, pageRect.height)
   if (template === 'cornell') {
     // One-off lines in the same sheet units as the CSS layer, scaled to the minimap.
-    const k = pageRect.width / CORNELL_SHEET_WIDTH
+    const k = pageRect.width / frame.width
     const w = Math.max(1, CORNELL_LINE_WIDTH * k)
     ctx.fillStyle = marks.lineStrong
-    ctx.fillRect(pageRect.x + CORNELL_CUE_X * k, pageRect.y, w, pageRect.height)
+    ctx.fillRect(pageRect.x + cornellCueX(frame) * k, pageRect.y, w, pageRect.height)
     ctx.fillRect(pageRect.x, pageRect.y + CORNELL_HEADER_Y * k, pageRect.width, w)
-    ctx.fillRect(pageRect.x, pageRect.y + CORNELL_SUMMARY_Y * k, pageRect.width, w)
+    ctx.fillRect(pageRect.x, pageRect.y + cornellSummaryY(frame) * k, pageRect.width, w)
   }
   if (template === 'notebook') {
-    const k = pageRect.width / CORNELL_SHEET_WIDTH
+    const k = pageRect.width / frame.width
     const w = Math.max(1, NOTEBOOK_LINE_WIDTH * k)
     ctx.fillStyle = marks.margin ?? PAGE_MARGIN_COLOR
-    ctx.fillRect(pageRect.x + NOTEBOOK_MARGIN_X * k, pageRect.y, w, pageRect.height)
+    ctx.fillRect(pageRect.x + notebookMarginX(frame) * k, pageRect.y, w, pageRect.height)
     ctx.fillStyle = marks.lineStrong
     ctx.fillRect(pageRect.x, pageRect.y + NOTEBOOK_HEADER_Y * k, pageRect.width, w)
   }

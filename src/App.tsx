@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { compactAfterErase } from './app/eraserCompaction'
 import { createEraserStroke, eraserCursorDiameter, getEraserSweepPoints } from './eraserInput'
@@ -127,8 +127,9 @@ import type { TextAlign, TextFontId } from './canvasModel'
 import { useDocuments } from './app/useDocuments'
 import { newDiagramUsesHandFont } from './newDiagramChoice'
 import { SHAPE_RECOGNITION_HOLD_MS, recognizeClosedShapeOnHold, recognizeClosedShapeStroke } from './shapeRecognition'
-import { DEFAULT_ZOOM, INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM, SHEET_MIN_HEIGHT, SHEET_WIDTH, centerViewportOnPoint, nextSheetHeight, normalizeSheetHeight, sheetBoundsFor, workspaceBoundsFor, clampPointToBounds, clampTranslationToBounds, clampViewportToSheet, panViewport, rubberBandViewport, DESK_MARGIN_PX, getCoverScale, getInitialViewport, clipSegmentToBounds, fitViewportToBounds, fitViewportToBoundsInset, DESKTOP_FIT_INSETS, getMinimapGeometry, isPointWithinBounds, minimapToCanvasPoint, type MinimapGeometry, type ViewBounds, type Viewport, screenToCanvasPoint } from './viewport'
+import { DEFAULT_ZOOM, INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM, SHEET_HEIGHT, SHEET_MIN_HEIGHT, SHEET_WIDTH, centerViewportOnPoint, nextSheetHeight, normalizeSheetHeight, sheetBoundsFor, workspaceBoundsFor, clampPointToBounds, clampTranslationToBounds, clampViewportToSheet, panViewport, rubberBandViewport, DESK_MARGIN_PX, getCoverScale, getInitialViewport, clipSegmentToBounds, fitViewportToBounds, fitViewportToBoundsInset, DESKTOP_FIT_INSETS, getMinimapGeometry, isPointWithinBounds, minimapToCanvasPoint, type MinimapGeometry, type ViewBounds, type Viewport, screenToCanvasPoint } from './viewport'
 import { itemBottom, sheetHeightForItems } from './sheetGrowth'
+import { chosenSheetSize, effectiveSheetSize, isFixedPageSize, knownPageSize, pageSizeLabel, pageSpecFor, pageSpecOf, PAGE_SIZES, type PageOrient, type PageSizeWord, type PageSpec } from './pageSize'
 import { MAX_PAGES, canAddPage, clampPageIndex, duplicatePageItems, duplicatedPageName, insertPageAfter, insertPageAt, movePage, indexAfterMove, removePageAt, writeLastPage } from './pages'
 import { MoveUndoBar, PageControls, PageUndoBar } from './app/PageControls'
 import { PageOverview } from './app/PageOverview'
@@ -524,8 +525,26 @@ function App() {
   // The page starts at SHEET_MIN_HEIGHT and grows downward when ink is lifted near its bottom (see growSheetFor).
   const [sheetHeight, setSheetHeight] = useState(SHEET_MIN_HEIGHT)
   const sheetHeightRef = useRef(sheetHeight)
-  const sheetBoundsRef = useRef(sheetBoundsFor(sheetHeight))
-  const workspaceBoundsRef = useRef(workspaceBoundsFor(sheetHeight))
+  // Page size (round 13): the stored choice (size word, orientation, custom size), kept per diagram and loaded with it. No size = the standard
+  // growing page above. A fixed size is a sheet of that shape, enlarged per axis only when content on any page reaches outside it (never moved).
+  const [pageSpec, setPageSpec] = useState<PageSpec>({})
+  const pageSpecRef = useRef<PageSpec>({})
+  pageSpecRef.current = pageSpec
+  const [sheetWidth, setSheetWidth] = useState(SHEET_WIDTH)
+  const sheetWidthRef = useRef(sheetWidth)
+  /** True while content outside the chosen page keeps the sheet larger than chosen (the picker says so). */
+  const [sheetEnlarged, setSheetEnlarged] = useState(false)
+  /** The height the standard page had grown to; kept while a fixed size is chosen so switching back restores it. */
+  const defaultSheetHeightRef = useRef(SHEET_MIN_HEIGHT)
+  /** The base height the marks are laid out on (1500 on the standard page, the chosen page height on a fixed size). */
+  const sheetBaseHeight = isFixedPageSize(pageSpec.size) ? chosenSheetSize(pageSpec).height : SHEET_HEIGHT
+  const sheetFrame = useMemo(() => ({ width: sheetWidth, baseHeight: sheetBaseHeight }), [sheetWidth, sheetBaseHeight])
+  const sheetBaseHeightRef = useRef(sheetBaseHeight)
+  sheetBaseHeightRef.current = sheetBaseHeight
+  const sheetFrameRef = useRef(sheetFrame)
+  sheetFrameRef.current = sheetFrame
+  const sheetBoundsRef = useRef(sheetBoundsFor(sheetHeight, sheetWidth))
+  const workspaceBoundsRef = useRef(workspaceBoundsFor(sheetHeight, sheetWidth))
   // Pages of the open diagram. Only the page on screen is live: its items are strokesRef and its undo history is historyRef.
   // The slot of the page on screen is stale on purpose; it is filled in when the page is left. Other pages are plain data.
   const pagesRef = useRef<Array<{ items: CanvasItem[]; history: CanvasSnapshotHistory | null; name?: string }>>([{ items: [], history: null }])
@@ -545,7 +564,8 @@ function App() {
     getItems: () => strokesRef.current,
     getPageItems: () => pagesRef.current.map((slot, index) => (index === pageIndexRef.current ? strokesRef.current : slot.items)),
     getPageNames: () => pagesRef.current.map((slot) => slot.name ?? ''),
-    getPage: () => ({ template: pageTemplateRef.current, background: pageBackgroundRef.current, spacing: pageSpacingRef.current, sheetHeight: sheetHeightRef.current, sketchy: sketchyRef.current, board: boardRef.current, canvas: pageCanvasRef.current, marks: pageMarksRef.current, lanes: lanesForSave(pageTemplateRef.current, pageCanvasRef.current, pageLanesRef.current) }),
+    getPage: () => ({ template: pageTemplateRef.current, background: pageBackgroundRef.current, spacing: pageSpacingRef.current, sheetHeight: defaultSheetHeightRef.current, sketchy: sketchyRef.current, board: boardRef.current, canvas: pageCanvasRef.current, marks: pageMarksRef.current, lanes: lanesForSave(pageTemplateRef.current, pageCanvasRef.current, pageLanesRef.current), ...pageSpecRef.current }),
+    getSheetSize: () => ({ width: sheetWidthRef.current, height: sheetHeightRef.current, baseHeight: sheetBaseHeightRef.current }),
     getInputMode: () => inputModeRef.current,
     isInputActive: () => activeStrokeRef.current !== null || activePointerRef.current !== null || liveCodeEditor(),
     loadDocument: (loaded, startPage) => {
@@ -585,8 +605,12 @@ function App() {
       setPageLanes(loaded.page.lanes)
       setPageTemplate(loaded.page.template)
       setPageBackground(loaded.page.background)
-      // A saved height, grown if the content reaches past it (never shrunk).
-      applySheetHeight(sheetHeightForItems(strokesRef.current, normalizeSheetHeight(loaded.page.sheetHeight)))
+      // A saved height, grown if the content reaches past it (never shrunk). A fixed page size is the chosen sheet, enlarged only to hold the content of every page.
+      const loadedSpec = pageSpecOf(loaded.page)
+      pageSpecRef.current = loadedSpec
+      setPageSpec(loadedSpec)
+      defaultSheetHeightRef.current = pagesRef.current.reduce((height, slot) => Math.max(height, sheetHeightForItems(slot.items, normalizeSheetHeight(loaded.page.sheetHeight))), SHEET_MIN_HEIGHT)
+      applyPageSheetSize()
       renderAll()
       openAtDefaultView()
     },
@@ -1036,7 +1060,7 @@ function App() {
       boxKeys.add(canvasItemKey(item))
     }
     if (boxKeys.size === 0) return false
-    const { dx, dy } = laneFitDelta({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, pageLanesRef.current, sheetHeightRef.current)
+    const { dx, dy } = laneFitDelta({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, pageLanesRef.current, sheetHeightRef.current, sheetWidthRef.current, sheetFrameRef.current.baseHeight)
     if (dx === 0 && dy === 0) return false
     strokesRef.current = translateWithinWorkspace(strokesRef.current, new Set(keys), dx, dy)
     scheduleAutosave()
@@ -1211,7 +1235,8 @@ function App() {
     if (navigationSettingsRef.current.zoomLocked) return
     const rect = canvasRef.current?.getBoundingClientRect()
     if (!rect || rect.width <= 0 || rect.height <= 0) return
-    const bounds = selectionBoundsWithEndLabels(routeConnectors(strokesRef.current), new Set(strokesRef.current.map(canvasItemKey)))
+    // A Slide page (16:9 or 4:3) is shown whole, like a slide; any other page is fitted to its content.
+    const bounds = pageSpecRef.current.size === 'slide' || pageSpecRef.current.size === 'slide43' ? { ...sheetBoundsRef.current } : selectionBoundsWithEndLabels(routeConnectors(strokesRef.current), new Set(strokesRef.current.map(canvasItemKey)))
     if (!bounds) { fitCanvasView(); return }
     applyViewport(fitViewportToBounds(bounds, rect.width, rect.height, SLIDE_PADDING, MIN_ZOOM, SLIDE_MAX_ZOOM))
   }
@@ -1478,7 +1503,7 @@ function App() {
 
   // A new empty label at the point (the Text tool's tap and the Desktop double-click on empty canvas): nothing is made until text is typed.
   // With event (the Text tool's tap) on Lined / Notebook / Cornell the first baseline snaps to the nearest ruled line (#299); Alt on a desktop mouse skips it.
-  const openNewTextEditorAt = (point: Point, event?: { pointerType: string; altKey?: boolean }) => openTextEditor({ itemId: null, x: point.x, y: event && !snappingSuspended(event, inputModeRef.current) ? ruledBaselineY(point.y - textSize * 0.65, textSize, pageSpacingUnits(pageSpacingRef.current), effectiveCanvasType(pageTemplateRef.current, pageCanvasRef.current)) : point.y - textSize * 0.65, fontSize: textSize, fontFamily: textFontId, color, initialText: '' })
+  const openNewTextEditorAt = (point: Point, event?: { pointerType: string; altKey?: boolean }) => openTextEditor({ itemId: null, x: point.x, y: event && !snappingSuspended(event, inputModeRef.current) ? ruledBaselineY(point.y - textSize * 0.65, textSize, pageSpacingUnits(pageSpacingRef.current), effectiveCanvasType(pageTemplateRef.current, pageCanvasRef.current), sheetFrameRef.current) : point.y - textSize * 0.65, fontSize: textSize, fontFamily: textFontId, color, initialText: '' })
 
   const editTextItem = (item: TextObject, selectAll = false) => openTextEditor({ ...(selectAll ? { selectAll: true } : {}), itemId: item.id, x: item.x, y: item.y, fontSize: item.fontSize, fontFamily: item.fontFamily, color: item.color, initialText: item.text, ...(item.align ? { align: item.align } : {}), ...(item.align === 'center' ? { centerOn: { x: item.x + item.width / 2, y: item.y + item.height / 2 } } : {}), ...(item.align === 'right' ? { anchorRight: item.x + item.width } : {}) })
 
@@ -1640,7 +1665,7 @@ function App() {
     const workspaceHeight = workspaceBoundsRef.current.height * geometry.scale
     const pageX = sheetBoundsRef.current.x * geometry.scale + geometry.offsetX
     const pageY = sheetBoundsRef.current.y * geometry.scale + geometry.offsetY
-    const pageWidth = SHEET_WIDTH * geometry.scale
+    const pageWidth = sheetWidthRef.current * geometry.scale
     const pageHeight = sheetHeightRef.current * geometry.scale
     ctx.fillStyle = theme === 'light' ? '#e9ebf0' : palette.desk
     ctx.fillRect(workspaceX, workspaceY, workspaceWidth, workspaceHeight)
@@ -1649,7 +1674,7 @@ function App() {
     ctx.strokeRect(workspaceX + 0.5, workspaceY + 0.5, workspaceWidth - 1, workspaceHeight - 1)
     ctx.fillStyle = sheetColorForBoard(board, PAGE_BACKGROUND_COLORS[pageBackground])
     ctx.fillRect(pageX, pageY, pageWidth, pageHeight)
-    drawPageTemplateOverview(ctx, canvasType, { x: pageX, y: pageY, width: pageWidth, height: pageHeight }, effectiveMarks(theme === 'light' ? undefined : palette, pageMarks, sheetColorForBoard(board, PAGE_BACKGROUND_COLORS[pageBackground]), palette.ink), pageLanes)
+    drawPageTemplateOverview(ctx, canvasType, { x: pageX, y: pageY, width: pageWidth, height: pageHeight }, effectiveMarks(theme === 'light' ? undefined : palette, pageMarks, sheetColorForBoard(board, PAGE_BACKGROUND_COLORS[pageBackground]), palette.ink), pageLanes, sheetFrameRef.current)
     ctx.strokeStyle = '#cfd4df'
     ctx.lineWidth = 1
     ctx.strokeRect(pageX + 0.5, pageY + 0.5, pageWidth - 1, pageHeight - 1)
@@ -2538,6 +2563,28 @@ function App() {
     setPageTemplate(next.template)
   }
 
+  /**
+   * Page size (round 13): gives the diagram a page size. `size` undefined = the standard growing page; `orient` only matters for paper sizes
+   * (omit for the size's default); `custom` is the width / height of 'custom' (600..5000 x 600..6000, rounded to 10). All pages share it.
+   * Not an undo step, nothing is moved; the sheet is kept large enough for the content of every page (the result says so). Autosaves.
+   * Returns { enlarged } so a picker can show "Content is outside A4 - the page stays larger until you move it".
+   */
+  const setPageSize = (size: PageSizeWord | undefined, orient?: PageOrient, custom?: { width?: number; height?: number }): { enlarged: boolean; changed: boolean } => {
+    const next = pageSpecFor(size, orient, custom)
+    if (JSON.stringify(next) === JSON.stringify(pageSpecRef.current)) return { enlarged: sheetEnlarged, changed: false }
+    pageSpecRef.current = next
+    setPageSpec(next)
+    if (!isFixedPageSize(next.size)) {
+      // Back to the standard page: its height again, grown if the content of any page reaches past it.
+      defaultSheetHeightRef.current = pagesRef.current.reduce((height, slot, index) => Math.max(height, sheetHeightForItems(index === pageIndexRef.current ? strokesRef.current : slot.items, defaultSheetHeightRef.current)), SHEET_MIN_HEIGHT)
+    }
+    const enlarged = applyPageSheetSize()
+    openAtDefaultView()
+    const label = pageSizeLabel(knownPageSize(next.size), size === undefined ? undefined : orient, next)
+    showToast(enlarged ? `Page: ${label}. Content is outside it, so the page stays larger until you move it` : `Page: ${label}`)
+    return { enlarged, changed: true }
+  }
+
   /** Mark strength picker (Faint / Normal / Bold). Only the colour of dots, lines and lane borders changes; not an undo step. */
   const chooseMarkStrength = (strength: MarkStrength) => {
     const next = strength === 'normal' ? undefined : strength
@@ -2878,6 +2925,7 @@ function App() {
         pageSpacing,
         benchmarkBackground ? undefined : sheetMarksMemoRef.current(theme === 'light' ? undefined : palette, pageMarksRef.current, sheetColorForBoard(board, PAGE_BACKGROUND_COLORS[pageBackground]), palette.ink),
         benchmarkBackground ? undefined : pageLanesRef.current,
+        sheetFrameRef.current,
       ))
     }
     if (benchmarkBackground) benchmarkBackground.onBackgroundRendered(performance.now() - backgroundStartedAt)
@@ -2885,7 +2933,7 @@ function App() {
       ctx.save()
       ctx.strokeStyle = sheetBorderColor(theme)
       ctx.lineWidth = 1
-      ctx.strokeRect(sheetBoundsRef.current.x + 0.5, sheetBoundsRef.current.y + 0.5, SHEET_WIDTH - 1, sheetHeightRef.current - 1)
+      ctx.strokeRect(sheetBoundsRef.current.x + 0.5, sheetBoundsRef.current.y + 0.5, sheetWidthRef.current - 1, sheetHeightRef.current - 1)
       ctx.restore()
     }
     if (!oneLayer) drawSheetBorders()
@@ -3385,25 +3433,56 @@ function App() {
   useEffect(() => subscribeTechLogos(() => { historyCacheRef.current = null; renderAllRef.current() }), [])
 
   /** Sets the page height (ref first, so the very next draw uses it) and keeps the view inside the new page. */
-  const applySheetHeight = (next: number) => {
-    if (next === sheetHeightRef.current && next === sheetBoundsRef.current.height) return
+  const applySheetSize = (nextWidth: number, next: number) => {
+    if (next === sheetHeightRef.current && next === sheetBoundsRef.current.height && nextWidth === sheetWidthRef.current && nextWidth === sheetBoundsRef.current.width) return
     sheetHeightRef.current = next
-    sheetBoundsRef.current = sheetBoundsFor(next)
-    workspaceBoundsRef.current = workspaceBoundsFor(next)
+    sheetWidthRef.current = nextWidth
+    sheetFrameRef.current = { width: nextWidth, baseHeight: sheetBaseHeightRef.current }
+    sheetBoundsRef.current = sheetBoundsFor(next, nextWidth)
+    workspaceBoundsRef.current = workspaceBoundsFor(next, nextWidth)
     setSheetHeight(next)
+    setSheetWidth(nextWidth)
+    historyCacheRef.current = null
     const rect = canvasRef.current?.getBoundingClientRect()
-    if (rect && rect.width > 0 && rect.height > 0) viewportRef.current = clampViewportToSheet(viewportRef.current, rect.width, rect.height, next, DESK_MARGIN_PX)
+    if (rect && rect.width > 0 && rect.height > 0) viewportRef.current = clampViewportToSheet(viewportRef.current, rect.width, rect.height, next, DESK_MARGIN_PX, nextWidth)
     renderAll()
+  }
+  const applySheetHeight = (next: number) => applySheetSize(sheetWidthRef.current, next)
+
+  /**
+   * Gives the sheet the size the page settings ask for: the standard page at its grown height, or the chosen fixed size enlarged per axis
+   * (rounded up to 50) so it holds the content of every page. Runs on load, on a size change and after a commit; never per pointer move.
+   * Returns whether a fixed size is currently held larger than chosen because content lies outside it.
+   */
+  const applyPageSheetSize = (): boolean => {
+    const spec = pageSpecRef.current
+    sheetBaseHeightRef.current = isFixedPageSize(spec.size) ? chosenSheetSize(spec).height : SHEET_HEIGHT
+    const baseChanged = sheetFrameRef.current.baseHeight !== sheetBaseHeightRef.current
+    if (baseChanged) sheetFrameRef.current = { width: sheetFrameRef.current.width, baseHeight: sheetBaseHeightRef.current }
+    if (!isFixedPageSize(spec.size)) {
+      applySheetSize(SHEET_WIDTH, defaultSheetHeightRef.current)
+      if (baseChanged) renderAll()
+      setSheetEnlarged(false)
+      return false
+    }
+    const pagesItems = pagesRef.current.map((slot, index) => (index === pageIndexRef.current ? strokesRef.current : slot.items))
+    const effective = effectiveSheetSize(chosenSheetSize(spec), pagesItems)
+    applySheetSize(effective.width, effective.height)
+    if (baseChanged) renderAll()
+    setSheetEnlarged(effective.enlarged)
+    return effective.enlarged
   }
 
   /** After a pen lift (or any change): if the newest item ends near the bottom of the page, add a strip, up to the limit. Never shrinks. */
   const growSheetForNewestItem = () => {
+    if (isFixedPageSize(pageSpecRef.current.size)) { applyPageSheetSize(); return } // a fixed size never grows; it only stays larger while content lies outside it
     if (pagesRef.current.length > 1) return // growing and several pages stay apart for now: every page keeps the diagram's height
     if (sheetHeightRef.current >= nextSheetHeight(SHEET_MIN_HEIGHT, Infinity)) return
     const newest = strokesRef.current[strokesRef.current.length - 1]
     if (!newest) return
     const next = nextSheetHeight(sheetHeightRef.current, itemBottom(newest))
     if (next === sheetHeightRef.current) return
+    defaultSheetHeightRef.current = next
     applySheetHeight(next)
     scheduleAutosaveBase()
   }
@@ -3420,7 +3499,7 @@ function App() {
     if (springFrameRef.current === null) return
     cancelSpringBack()
     const rect = canvasRef.current?.getBoundingClientRect()
-    if (rect && rect.width > 0 && rect.height > 0) viewportRef.current = clampViewportToSheet(viewportRef.current, rect.width, rect.height, sheetHeightRef.current, DESK_MARGIN_PX)
+    if (rect && rect.width > 0 && rect.height > 0) viewportRef.current = clampViewportToSheet(viewportRef.current, rect.width, rect.height, sheetHeightRef.current, DESK_MARGIN_PX, sheetWidthRef.current)
     renderAll()
   }
 
@@ -3429,7 +3508,7 @@ function App() {
     const rect = canvasRef.current?.getBoundingClientRect()
     const from = viewportRef.current
     const target = rect && rect.width > 0 && rect.height > 0
-      ? clampViewportToSheet(from, rect.width, rect.height, sheetHeightRef.current, DESK_MARGIN_PX)
+      ? clampViewportToSheet(from, rect.width, rect.height, sheetHeightRef.current, DESK_MARGIN_PX, sheetWidthRef.current)
       : from
     if (Math.abs(from.offsetX - target.offsetX) < 0.5 && Math.abs(from.offsetY - target.offsetY) < 0.5) {
       viewportGestureRef.current = false
@@ -3463,8 +3542,8 @@ function App() {
     // A finger drag may stretch the view a little past its limit (it springs back on release); everything else is held inside.
     const boundedViewport = rect
       ? (gesture
-        ? rubberBandViewport(viewport, rect.width, rect.height, sheetHeightRef.current, DESK_MARGIN_PX)
-        : clampViewportToSheet(viewport, rect.width, rect.height, sheetHeightRef.current, DESK_MARGIN_PX))
+        ? rubberBandViewport(viewport, rect.width, rect.height, sheetHeightRef.current, DESK_MARGIN_PX, sheetWidthRef.current)
+        : clampViewportToSheet(viewport, rect.width, rect.height, sheetHeightRef.current, DESK_MARGIN_PX, sheetWidthRef.current))
       : viewport
     viewportRef.current = boundedViewport
     setZoomPercent(Math.round(boundedViewport.scale * 100))
@@ -3556,9 +3635,9 @@ function App() {
     canvas.height = Math.round(rect.height * dpr)
     if (!initialViewDoneRef.current && rect.width > 0 && rect.height > 0) {
       initialViewDoneRef.current = true
-      viewportRef.current = getInitialViewport(rect.width, rect.height, sheetHeightRef.current)
+      viewportRef.current = getInitialViewport(rect.width, rect.height, sheetHeightRef.current, sheetWidthRef.current, isFixedPageSize(pageSpecRef.current.size))
     }
-    viewportRef.current = clampViewportToSheet(viewportRef.current, rect.width, rect.height, sheetHeightRef.current, DESK_MARGIN_PX)
+    viewportRef.current = clampViewportToSheet(viewportRef.current, rect.width, rect.height, sheetHeightRef.current, DESK_MARGIN_PX, sheetWidthRef.current)
     setZoomPercent(Math.round(viewportRef.current.scale * 100))
     if (textEditorRef.current) setTextEditor({ ...textEditorRef.current })
     const ctx = canvas.getContext('2d', MAIN_CANVAS_OPTIONS) as CanvasRenderingContext2D | null
@@ -3589,7 +3668,7 @@ function App() {
   // The map box grows with the page; redraw it once the new size is laid out.
   useEffect(() => {
     renderNavigator(true)
-  }, [renderNavigator, sheetHeight])
+  }, [renderNavigator, sheetHeight, sheetWidth])
 
   useEffect(() => {
     saveStrokeDisplayMode(strokeDisplayMode)
@@ -3624,7 +3703,7 @@ function App() {
     historyCacheRef.current = null
     renderAll()
     scheduleAutosave()
-  }, [board, pageCanvas, renderAll])
+  }, [board, pageCanvas, pageSpec, renderAll])
 
   // Mark strength and lane settings only change the sheet layer, the minimap and exports: no ink is redrawn and nothing is an undo step.
   useEffect(() => {
@@ -3833,7 +3912,7 @@ function App() {
     if (!canvas) return
     const rect = canvas.getBoundingClientRect()
     if (rect.width <= 0 || rect.height <= 0) return
-    applyViewport(getInitialViewport(rect.width, rect.height, sheetHeightRef.current))
+    applyViewport(getInitialViewport(rect.width, rect.height, sheetHeightRef.current, sheetWidthRef.current, isFixedPageSize(pageSpecRef.current.size)))
   }
 
   const fitDrawingView = () => {
@@ -3875,6 +3954,17 @@ function App() {
     applyViewport(fitViewportToBoundsInset(bounds, rect.width, rect.height, DESKTOP_FIT_INSETS, 1))
   }
 
+  /** Fit page (Shift+3, the zoom menu, the palette): the whole sheet of the diagram's page size on screen. Desktop keeps it clear of the panel and dock. */
+  const fitPageView = () => {
+    if (navigationSettingsRef.current.zoomLocked) return
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!rect || rect.width <= 0 || rect.height <= 0) return
+    const sheet = sheetBoundsRef.current
+    applyViewport(inputModeRef.current === 'desktop'
+      ? fitViewportToBoundsInset(sheet, rect.width, rect.height, DESKTOP_FIT_INSETS, 2)
+      : fitViewportToBounds(sheet, rect.width, rect.height, 24))
+  }
+
   /** Desktop Ctrl+0 and the % readout: 100% zoom around the centre of the current view. */
   const zoomToActualSize = () => {
     if (navigationSettingsRef.current.zoomLocked) return
@@ -3902,13 +3992,14 @@ function App() {
   const applyZoomChoice = (choice: ZoomMenuChoice) => {
     if (choice.kind === 'level') zoomToPercent(choice.percent)
     else if (choice.kind === 'fitDrawing') { if (inputMode === 'desktop') zoomToFitDesktop(); else fitDrawingView() }
+    else if (choice.kind === 'fitPage') fitPageView()
     else zoomToSelection()
   }
 
   const resetView = () => {
     const rect = canvasRef.current?.getBoundingClientRect()
     if (!rect) return
-    applyViewport({ scale: DEFAULT_ZOOM, offsetX: rect.width / 2 - SHEET_WIDTH / 2 * DEFAULT_ZOOM, offsetY: rect.height / 2 - SHEET_MIN_HEIGHT / 2 * DEFAULT_ZOOM })
+    applyViewport({ scale: DEFAULT_ZOOM, offsetX: rect.width / 2 - sheetWidthRef.current / 2 * DEFAULT_ZOOM, offsetY: rect.height / 2 - (isFixedPageSize(pageSpecRef.current.size) ? Math.min(sheetHeightRef.current, sheetWidthRef.current * 0.6) : SHEET_MIN_HEIGHT) / 2 * DEFAULT_ZOOM })
   }
 
   const getMinimapCanvasPoint = (event: React.PointerEvent<HTMLCanvasElement>, geometry: MinimapGeometry): Point => {
@@ -6117,6 +6208,9 @@ function App() {
       id: `setting:${command.id}`, label: command.label, group: 'Settings', keywords: command.keywords,
       run: command.kind === 'style' ? () => chooseBoardStyle(command.style, command.dark, command.shade) : () => chooseCanvasType(command.canvas),
     })),
+    { id: 'page:size:current', label: `Page size: ${pageSizeLabel(undefined)}`, group: 'Pages', keywords: 'page size paper standard default growing sheet', run: () => { setPageSize(undefined) } },
+    ...(Object.keys(PAGE_SIZES) as Array<keyof typeof PAGE_SIZES>).flatMap((word) => (['portrait', 'landscape'] as const).map((orient) => ({ id: `page:size:${word}:${orient}`, label: `Page size: ${pageSizeLabel(word, orient)}`, group: 'Pages', keywords: `page size paper sheet ${word} ${PAGE_SIZES[word].label.toLowerCase()} ${orient} print slide`, run: () => { setPageSize(word, orient) } }))),
+    { id: 'view:fitPage', label: 'Fit page', group: 'View', keywords: 'zoom whole page sheet screen fit', run: fitPageView },
     ...(['faint', 'normal', 'bold'] as const).map((strength) => ({ id: `setting:marks:${strength}`, label: `Marks: ${strength[0].toUpperCase()}${strength.slice(1)}`, group: 'Settings', keywords: 'marks dots lines strength projector contrast board', run: () => chooseMarkStrength(strength) })),
     // Always last: equal search scores keep list order, so commands stay above diagrams. Opening goes through the Library's own open function (the open diagram is saved first).
     ...diagramPaletteEntries(library, folders, currentDocId).map((entry) => ({ ...entry, run: () => { const id = diagramIdFromEntry(entry.id); if (id) void openStoredDiagram(id) } })),
@@ -6325,6 +6419,7 @@ function App() {
       case 'zoomReset': zoomToActualSize(); return true
       case 'zoomFit': zoomToFitDesktop(); return true
       case 'zoomSelection': zoomToSelection(); return true
+      case 'zoomPage': fitPageView(); return true
       case 'focus': return startFocus()
       case 'flip': return currentSelectionKeys().size > 0 ? (flipSelection(command.axis), true) : false
       case 'pagePrev': goToPage(pageIndexRef.current - 1); return true
@@ -6436,7 +6531,7 @@ function App() {
   // They render only when the lane settings, the board or the sheet height change, never per stroke or frame.
   const laneHeaderLabels = canvasType === 'lanes' ? (() => {
     const dir = laneDir(pageLanes)
-    return laneRects(pageLanes, SHEET_WIDTH, sheetHeight).map((rect) => {
+    return laneRects(pageLanes, sheetWidth, sheetHeight, sheetFrame.baseHeight).map((rect) => {
       const label = laneLabel(rect, dir)
       if (!label) return null
       return (
@@ -6453,7 +6548,7 @@ function App() {
           className="sheet-layer"
           aria-hidden="true"
           data-board={chalkTextureApplies(board) ? theme : undefined}
-          style={{ width: SHEET_WIDTH, height: sheetHeight, ...(chalkGrain ? ({ '--chalk-grain': chalkGrain } as CSSProperties) : null) }}
+          style={{ width: sheetWidth, height: sheetHeight, ...(chalkGrain ? ({ '--chalk-grain': chalkGrain } as CSSProperties) : null) }}
         >
           {canvasType === 'lanes' && laneHeaderLabels}
         </div>
@@ -6655,7 +6750,7 @@ function App() {
                   <canvas
                     ref={minimapRef}
                     className="navigator-map"
-                    style={{ height: 108 + (sheetHeight - SHEET_MIN_HEIGHT) * 0.06 }}
+                    style={{ height: Math.min(220, 108 + Math.max(0, sheetHeight - SHEET_MIN_HEIGHT) * 0.06) }}
                     aria-label="Workspace overview. Click or drag to navigate the full drawing area."
                     onPointerDown={onMinimapPointerDown}
                     onPointerMove={onMinimapPointerMove}

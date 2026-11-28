@@ -26,14 +26,15 @@ export const SHEET_GROW_STEP = 500
 /** Ink ending within this distance of the page bottom makes the page grow. */
 export const SHEET_GROW_ZONE = 200
 
-export function sheetBoundsFor(sheetHeight: number): ViewBounds {
-  return { x: 0, y: 0, width: SHEET_WIDTH, height: sheetHeight }
+/** The sheet rectangle; the width defaults to the standard page (other page sizes pass their own, see pageSize.ts). */
+export function sheetBoundsFor(sheetHeight: number, sheetWidth: number = SHEET_WIDTH): ViewBounds {
+  return { x: 0, y: 0, width: sheetWidth, height: sheetHeight }
 }
 
-export function workspaceBoundsFor(sheetHeight: number): ViewBounds {
-  const marginX = WORKSPACE_MARGIN_X
+export function workspaceBoundsFor(sheetHeight: number, sheetWidth: number = SHEET_WIDTH): ViewBounds {
+  const marginX = sheetWidth * WORKSPACE_MARGIN_RATIO
   const marginY = sheetHeight * WORKSPACE_MARGIN_RATIO
-  return { x: -marginX, y: -marginY, width: SHEET_WIDTH + marginX * 2, height: sheetHeight + marginY * 2 }
+  return { x: -marginX, y: -marginY, width: sheetWidth + marginX * 2, height: sheetHeight + marginY * 2 }
 }
 
 /** A saved page height forced into a valid one: a whole number of steps from the minimum, within the limits. */
@@ -128,8 +129,8 @@ export function getMinimapGeometry(
   }
 }
 
-export function getPageOverviewGeometry(width: number, height: number, padding = 8, sheetHeight = SHEET_HEIGHT): MinimapGeometry {
-  return getMinimapGeometry(width, height, sheetBoundsFor(sheetHeight), padding)
+export function getPageOverviewGeometry(width: number, height: number, padding = 8, sheetHeight = SHEET_HEIGHT, sheetWidth = SHEET_WIDTH): MinimapGeometry {
+  return getMinimapGeometry(width, height, sheetBoundsFor(sheetHeight, sheetWidth), padding)
 }
 
 export function minimapToCanvasPoint(point: Point, geometry: MinimapGeometry): Point {
@@ -296,8 +297,8 @@ export const RUBBER_BAND_MAX_PX = 80
  * Clamp a viewport to the sheet: zoom-out stops where the sheet exactly fits, and the view may show at most `deskMarginPx`
  * (screen px) of desk beyond each edge. With the default margin of 0 nothing outside the sheet is ever visible.
  */
-export function clampViewportToSheet(viewport: Viewport, viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0): Viewport {
-  const sheet = sheetHeight === SHEET_HEIGHT ? SHEET_BOUNDS : sheetBoundsFor(sheetHeight)
+export function clampViewportToSheet(viewport: Viewport, viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH): Viewport {
+  const sheet = sheetHeight === SHEET_HEIGHT && sheetWidth === SHEET_WIDTH ? SHEET_BOUNDS : sheetBoundsFor(sheetHeight, sheetWidth)
   const minScale = getCoverScale(viewportWidth, viewportHeight, sheet)
   const scale = Math.max(minScale, Math.min(MAX_ZOOM, viewport.scale))
   const margin = deskMarginPx / scale
@@ -318,8 +319,8 @@ export function rubberBandOverscroll(distance: number, max = RUBBER_BAND_MAX_PX)
  * stretches with growing resistance (rubber band). Zoom is still hard-clamped. Releasing should animate back to
  * `clampViewportToSheet` with the same arguments.
  */
-export function rubberBandViewport(viewport: Viewport, viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0): Viewport {
-  const hard = clampViewportToSheet(viewport, viewportWidth, viewportHeight, sheetHeight, deskMarginPx)
+export function rubberBandViewport(viewport: Viewport, viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH): Viewport {
+  const hard = clampViewportToSheet(viewport, viewportWidth, viewportHeight, sheetHeight, deskMarginPx, sheetWidth)
   const stretch = (wanted: number, limit: number) => {
     const over = wanted - limit
     return over === 0 ? limit : limit + Math.sign(over) * rubberBandOverscroll(Math.abs(over))
@@ -331,13 +332,18 @@ export function rubberBandViewport(viewport: Viewport, viewportWidth: number, vi
   }
 }
 
-/** The view a fresh app or a freshly opened diagram starts in: INITIAL_ZOOM centered on the sheet. */
-export function getInitialViewport(viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT): Viewport {
+/**
+ * The view a fresh app or a freshly opened diagram starts in: INITIAL_ZOOM centered on the first screen of the sheet.
+ * The standard page shows its top SHEET_MIN_HEIGHT units; other sheets centre their top min(height, 60% of the width).
+ */
+export function getInitialViewport(viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT, sheetWidth = SHEET_WIDTH, fixedSheet = false): Viewport {
   // Always opens on the first screen of the page (the top SHEET_MIN_HEIGHT), even on a page that has grown.
-  const scale = Math.max(INITIAL_ZOOM, getCoverScale(viewportWidth, viewportHeight))
+  const firstHeight = fixedSheet ? Math.min(sheetHeight, sheetWidth * 0.6) : SHEET_HEIGHT
+  const sheet = sheetBoundsFor(sheetHeight, sheetWidth)
+  const scale = Math.max(INITIAL_ZOOM, getCoverScale(viewportWidth, viewportHeight, sheet))
   return clampViewportToSheet({
     scale,
-    offsetX: viewportWidth / 2 - (SHEET_WIDTH / 2) * scale,
-    offsetY: viewportHeight / 2 - (SHEET_HEIGHT / 2) * scale,
-  }, viewportWidth, viewportHeight, sheetHeight)
+    offsetX: viewportWidth / 2 - (sheetWidth / 2) * scale,
+    offsetY: viewportHeight / 2 - (firstHeight / 2) * scale,
+  }, viewportWidth, viewportHeight, sheetHeight, 0, sheetWidth)
 }

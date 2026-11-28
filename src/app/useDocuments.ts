@@ -40,7 +40,9 @@ export type DocumentHost = {
   getPageItems: () => CanvasItem[][]
   /** The name of every page in order ('' = unnamed), same length as getPageItems. */
   getPageNames: () => string[]
-  getPage: () => { template: DocumentPageTemplate; background: DocumentPageBackground; spacing?: DocumentPageSpacing; sheetHeight?: number; sketchy?: boolean; board?: string; canvas?: string; marks?: string; lanes?: DocumentLanes }
+  getPage: () => { template: DocumentPageTemplate; background: DocumentPageBackground; spacing?: DocumentPageSpacing; sheetHeight?: number; sketchy?: boolean; board?: string; canvas?: string; marks?: string; lanes?: DocumentLanes; size?: string; orient?: string; width?: number; height?: number }
+  /** The sheet the diagram is drawn on right now (effective size, for exports and thumbnails) and its base height for lanes / Cornell. Missing: the standard 2500 x page.sheetHeight sheet. */
+  getSheetSize?: () => { width: number; height: number; baseHeight: number }
   /** The input mode (Desktop pictures embed Excalifont; Tablet ones stay as they were). */
   getInputMode?: () => 'tablet' | 'desktop'
   /** True while a pen/touch stroke or gesture is in progress; autosave waits for it to end. */
@@ -163,6 +165,9 @@ export function useDocuments(host: DocumentHost) {
   /** True when any page holds something; a diagram with only empty pages counts as blank. */
   const hasAnyItems = () => hostRef.current.getPageItems().some((items) => items.length > 0)
 
+  /** The sheet on screen: the effective page size when the host reports it, else the standard page at its saved height. */
+  const currentSheet = () => hostRef.current.getSheetSize?.() ?? { width: SHEET_WIDTH, height: hostRef.current.getPage().sheetHeight ?? SHEET_HEIGHT, baseHeight: SHEET_HEIGHT }
+
   const buildCurrentDocument = (): InkPadDocument => {
     const page = hostRef.current.getPage()
     return createDocument({
@@ -177,6 +182,10 @@ export function useDocuments(host: DocumentHost) {
       canvas: page.canvas,
       marks: page.marks,
       lanes: page.lanes,
+      size: page.size,
+      orient: page.orient,
+      width: page.width,
+      height: page.height,
       items: hostRef.current.getPageItems()[0] ?? [],
       extraPages: hostRef.current.getPageItems().slice(1),
       pageNames: hostRef.current.getPageNames(),
@@ -192,7 +201,7 @@ export function useDocuments(host: DocumentHost) {
    */
   const currentSignature = (): DocumentSignature => {
     const page = hostRef.current.getPage()
-    return { title: docMetaRef.current.title, template: page.template, background: page.background, spacing: page.spacing, sheetHeight: page.sheetHeight, sketchy: page.sketchy, board: page.board, canvas: page.canvas, marks: page.marks, lanes: page.lanes, items: (hostRef.current.getPageItems()[0] ?? []).slice(), extraPages: hostRef.current.getPageItems().slice(1).map((items) => items.slice()), pageNames: hostRef.current.getPageNames() }
+    return { title: docMetaRef.current.title, template: page.template, background: page.background, spacing: page.spacing, sheetHeight: page.sheetHeight, sketchy: page.sketchy, board: page.board, canvas: page.canvas, marks: page.marks, lanes: page.lanes, size: page.size, orient: page.orient, width: page.width, height: page.height, items: (hostRef.current.getPageItems()[0] ?? []).slice(), extraPages: hostRef.current.getPageItems().slice(1).map((items) => items.slice()), pageNames: hostRef.current.getPageNames() }
   }
 
   /**
@@ -799,15 +808,17 @@ export function useDocuments(host: DocumentHost) {
     const all = which === 'current' ? hostRef.current.getItems() : (hostRef.current.getPageItems()[which === 'first' ? 0 : which] ?? [])
     const items = itemsForExport(all, options.keys)
     const page = hostRef.current.getPage()
-    const sheetHeight = page.sheetHeight ?? SHEET_HEIGHT
+    const sheet = currentSheet()
+    const sheetHeight = sheet.height
     const canvasType = effectiveCanvasType(page.template, page.canvas)
-    const contentBounds = getContentBounds(items, { width: SHEET_WIDTH, height: sheetHeight })
+    const contentBounds = getContentBounds(items, { width: sheet.width, height: sheetHeight })
     if (!contentBounds) return null
     // On a Lanes canvas the crop reaches the sheet edge on the header side, so lane names are not cut off.
-    const bounds = canvasType === 'lanes' ? boundsWithLaneHeaders(contentBounds, page.lanes, SHEET_WIDTH, sheetHeight) : contentBounds
+    const bounds = canvasType === 'lanes' ? boundsWithLaneHeaders(contentBounds, page.lanes, sheet.width, sheetHeight) : contentBounds
     const svg = cropSvg(buildSheetSvg(items, {
-      width: SHEET_WIDTH,
+      width: sheet.width,
       height: sheetHeight,
+      ...(sheet.baseHeight !== SHEET_HEIGHT ? { baseHeight: sheet.baseHeight } : {}),
       template: canvasType,
       spacing: page.spacing,
       backgroundColor: PAGE_BACKGROUND_COLORS[page.background],
@@ -957,7 +968,7 @@ export function useDocuments(host: DocumentHost) {
         setFileNotice('Save the diagram first, then export it.')
         return
       }
-      const rendered = await renderDiagramPdf(hostRef.current.getPageItems(), hostRef.current.getPage().sheetHeight ?? SHEET_HEIGHT, hostRef.current.getPage().sketchy === true)
+      const rendered = await renderDiagramPdf(hostRef.current.getPageItems(), currentSheet().height, hostRef.current.getPage().sketchy === true, currentSheet().width)
       if (!rendered) {
         setFileNotice('Nothing to export yet.')
         return
