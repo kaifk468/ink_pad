@@ -6,8 +6,8 @@ const read = (path) => readFile(new URL(`../src/${path}`, import.meta.url), 'utf
 
 test('options panel height leaves room for the zoom controls and scrolls with a shadow', async () => {
   const css = await read('app/desktop-panels.css')
-  assert.match(css, /max-height: calc\(100vh - 84px - 100px\)/)
-  assert.match(css, /max-width: 1157px\) \{[^}]*calc\(100vh - 84px - 154px\)/)
+  assert.match(css, /max-height: calc\(100vh - 84px - 84px\)/)
+  assert.match(css, /max-width: 1157px\) \{[^}]*calc\(100vh - 84px - 138px\)/)
   assert.match(css, /no-repeat local/)
   assert.doesNotMatch(css, /100vh - 250px/)
 })
@@ -41,4 +41,12 @@ test('desktop status pill stays in focus mode (Export hides); the menu sheet no 
 test('a failed PNG export on desktop is a toast only (no file notice)', async () => {
   const hook = await read('app/useDocuments.ts')
   assert.match(hook, /if \(!quiet\) setFileNotice\(message\)/)
+})
+
+test('desktop options panel is docked bottom-left so the upper-left of an empty board stays clear', async () => {
+  const css = await read('app/desktop-panels.css')
+  const panel = css.match(/\.context-panel\.desktop-left \{[^}]*\}/)[0]
+  assert.match(panel, /top: auto; bottom: 84px;/)
+  assert.match(css, /max-width: 1157px\) \{[^}]*desktop-left \{ bottom: 138px;/)
+  assert.match(css, /color-picker-popover \{[^}]*bottom: 84px;/)
 })

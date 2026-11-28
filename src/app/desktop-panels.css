@@ -4,8 +4,10 @@
 .app-shell[data-input-mode="desktop"] .context-panel.desktop-left {
   width: 240px; padding: 12px; gap: 12px; box-sizing: border-box;
   background: var(--ip-surface); border: 1px solid var(--ip-line); border-radius: var(--ip-radius-panel); box-shadow: var(--ip-shadow-2);
-  /* top is 84px; stop 76px above the bottom edge (zoom controls are 44px tall at bottom 16px, plus a gap) */
-  max-height: calc(100vh - 84px - 100px); overflow-y: auto; overscroll-behavior: contain; color: var(--ip-text);
+  /* Docked bottom-left, above the zoom controls (44px tall at bottom 16px, plus a gap), so the upper-left of an empty board, where drawing starts, stays clear.
+     The panel grows upward and never above 84px from the top (clear of the top bar). */
+  top: auto; bottom: 84px;
+  max-height: calc(100vh - 84px - 84px); overflow-y: auto; overscroll-behavior: contain; color: var(--ip-text);
   /* soft shadow at the bottom edge while more content is hidden below (scrolling shadow trick, no JS) */
   background:
     linear-gradient(var(--ip-surface) 30%, transparent) top / 100% 24px no-repeat local,
@@ -59,7 +61,7 @@
 
 /* Below 1158px the zoom controls are lifted above the dock (bottom 78px, 44px tall), so stop above them. */
 @media (max-width: 1157px) {
-  .app-shell[data-input-mode="desktop"] .context-panel.desktop-left { max-height: calc(100vh - 84px - 154px); }
+  .app-shell[data-input-mode="desktop"] .context-panel.desktop-left { bottom: 138px; max-height: calc(100vh - 84px - 138px); }
 }
 
 /* Uniform buttons */
@@ -142,7 +144,10 @@
 /* Collapsed: header only, sized to its content. Switches instantly (no width animation). */
 .app-shell[data-input-mode="desktop"] .context-panel.desktop-left.is-collapsed { width: max-content; min-width: 140px; max-width: 240px; }
 
-.app-shell[data-input-mode="desktop"] .context-panel.desktop-left .color-picker-popover { left: calc(max(16px, env(safe-area-inset-left)) + 240px + 12px); }
+.app-shell[data-input-mode="desktop"] .context-panel.desktop-left .color-picker-popover { left: calc(max(16px, env(safe-area-inset-left)) + 240px + 12px); top: auto; bottom: 84px; max-height: calc(100vh - 168px); overflow-y: auto; }
+@media (max-width: 1157px) {
+  .app-shell[data-input-mode="desktop"] .context-panel.desktop-left .color-picker-popover { bottom: 138px; max-height: calc(100vh - 222px); }
+}
 
 /* ---------- Right-click menu ---------- */
 /* Rows: 32px actions, 28px chips, 4px gaps, separators with 4px margin (contextMenuHeight in desktopInput.ts uses the same numbers). */
