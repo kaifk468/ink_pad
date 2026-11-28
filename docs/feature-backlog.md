@@ -918,3 +918,72 @@ Kaif's new focus: PAGES (page sizes / orientation, vertical scroll layout), a bl
 333. **Collapsible sections**: Board, Page and Preferences sections have a header row with a chevron; tapping / Enter / Space folds them; a folded section shows a summary ("Chalkboard · Grid"); the state is remembered on the device; Board is open the first time; menu search finds and opens items in folded sections; 44 px headers on the tablet.
 334. **Backup**: Storage panel (and palette) "Back up library" saves `InkPad-backup-<date>.inkpadbackup` with every folder and diagram of the current storage, showing "n of N"; the result says how many diagrams and folders were saved and lists any that failed; the backup is read back and checked before success is shown; "Back up to a folder on this device" writes the same tree as .inkpad files where the browser allows; nothing in the source storage changes; the panel shows when the last backup was made.
 335. **Restore**: "Restore from backup" picks a backup file (or folder), shows how many folders and diagrams it holds and which already exist, lets the user pick the target storage and Skip existing / Keep both / Overwrite if newer, then restores with progress and a final report; running it twice with Skip adds nothing; nothing is deleted; diagrams from a newer InkPad are refused with a clear message and stay in the backup.
+
+### Round 13 result (2026-11-28, recorded by round 14)
+Round 13 ended without writing this section; recorded from the commits (6bb2c97..48f6d45) and the project-context entries.
+- Done: #326 page sizes (212208b, 96964ab), #327 picker (fe31d11), #328 sheet-unit scaling, #329 never cut content, #330 Fit page (Shift+3), #331 page-sized PDF (bbdab12), #332 black chalk (f14be09), #333 collapsible sections (fe31d11), #334 / #335 / #336 backup, restore, last-backup text (0abd83a, data-safety review fixes 4034778).
+- In progress: #337 vertical scroll layout (design decided, no code) → round 14.
+- Checks recorded by round 13: npm test 2139 / 0 fail after the picker; 2186 / 0 at the round 14 baseline (48f6d45); build ok. Not verified: real Drive, real folder pickers, tablet touch, S Pen.
+
+## Round 14 — 2026-11-29 (branch desktop-20x) — pages focus, part B (vertical scroll)
+
+### User journeys walked (friction found, on top of round 13)
+1. Long study notes on the tablet (Tall / A4 pages): every page is its own screen; reading back means tapping the strip page by page, and the previous page is never visible while writing the next one.
+2. Laptop review of a 6-page LLD: the wheel stops at the page bottom; PageDown jumps but loses the sense of where you are.
+3. Printing A4 notes: ink drawn to the very edge is cut by the printer; there is no hint of the printable area.
+4. Sharing a slide deck page by page (chat, slides tool): only one PNG at a time, or a PDF.
+5. Library: an A4 notebook, a 16:9 deck and a wide HLD look the same in the list until opened.
+6. Reading a scroll of pages zoomed to the page width: Fit page fits the whole page (too small on a tall page); there is no "fit width".
+7. Desktop: Ctrl+N / File "New" ignore the board / canvas / page chosen in the new-diagram chooser (round 12 follow-up).
+8. Data safety: backing up one folder (an interview-prep folder before a cleanup) means backing up everything.
+9. Lanes: pasted boxes, inserted shapes and quick-create boxes can still sit across a lane border (round 12 follow-up #352).
+
+### Candidates (problem · who/how often · benefit · risk · size · decision)
+| # | Idea | User problem | Who / how often | Benefit | Risk | Size | Decision |
+|---|---|---|---|---|---|---|---|
+| 337 | Vertical scroll layout (pages stacked in one column, wheel / three-finger scroll, pen or click on another page makes it active) | Long notes split into separate screens | tablet note takers, laptop reviewers, often | high | high (render, viewport) | L | **picked** (design below) |
+| 356 | Layout picker: Separate pages / Vertical scroll in both menus' Page section, palette, new-diagram chooser (remembered) | The layout needs a place | everyone using it | high (discoverability) | low | S | **picked** |
+| 338 | Page breaks with page number + name in the scroll view; a short "Page 3 of 7" pill while the page changes by scrolling | Where am I in a long scroll | scroll users | medium | low | S | **picked** |
+| 357 | Fit width (Shift+4, zoom menu, palette): page width fills the window, top of the view kept | Reading / writing a scroll at full width | everyone, often | medium | low | S | **picked** |
+| 339 | Export one PNG per page (zip of page-1.png ...) in the export dialog | Sharing a deck page by page | presenters, sometimes | medium | low (zip writer exists) | S | **picked** |
+| 354 | Page size / layout badge on Library cards ("A4", "Slide 16:9", "Scroll") | Finding decks and notebooks | sometimes | low-medium | low | S | **picked** |
+| 353 | Print margin guide on paper sizes (A4 / A5 / Letter): faint dashed inset 0.5 in (75 units), screen only, switch per device | Ink cut off when printed | print users | low-medium | low | S | **picked** |
+| 351 | Ctrl+N / File panel "New" use the remembered new-diagram choice | New diagrams start inconsistently | desktop | medium | low | S | **picked** |
+| 349 | Back up one folder (zip of the folder subtree, same format) | Partial backup before a cleanup | sometimes | medium (safety) | low (read-only) | S | **picked** |
+| 352 | Lane fitting for paste, inserts and quick-create boxes | Boxes across lane borders | lanes users | low-medium | low | S | **picked** |
+| 358 | Tall single growing sheet instead of a stack | Continuous notes | — | — | high (3000 max height, one history per page) | L | skipped (stack chosen in round 13) |
+| 359 | One-finger scroll on the tablet in scroll layout | Scrolling by finger | tablet | medium | high (fights the pen, palm) | M | skipped: three-finger pan stays; the existing "One-finger pan" switch still works |
+| 360 | Draw across a page break (one stroke on two pages) | Writing over the gap | rare | low | high (items belong to one page) | M | skipped: a stroke stays on the page it started on |
+| 361 | Connectors between pages | Linking pages | rare | low | high (format) | L | skipped |
+| 362 | Minimap of the whole stack | Overview of all pages | scroll users | medium | medium | M | idea (page overview already shows all pages) |
+| 363 | Horizontal page scroll | Samsung Notes style | rare | low | high | L | skipped (#344) |
+| 364 | Insert page before this one | Adding a cover page | sometimes | low | low | S | idea |
+| 365 | Scroll layout in present mode (continuous) | Presenting a scroll | rare | low | medium | M | skipped: present mode shows one page at a time in both layouts |
+| 366 | Export the whole scroll as one tall PNG | Sharing notes as one image | sometimes | medium | medium (huge canvas) | M | idea |
+| 367 | Page number footer in the page PDF | Printed notes | sometimes | low | low | S | idea |
+| 368 | Selection moved across a page break goes to that page | Moving content between pages | sometimes | medium | high (drag clamp, history of two pages) | M | idea (Move to page exists) |
+| 369 | Scroll to the page of a find match in scroll layout | Find in long notes | sometimes | medium | low | S | covered by #337 (goToPage keeps the view, so the match page scrolls in) |
+| 370 | Slide frame guides on the standard page (#340) | Fit to a slide | presenters | low | low | S | idea (Slide size covers it) |
+| 371 | Per-page tint / sheet colour | Section colours | rare | low | medium | M | idea |
+| 372 | Backup reminder after N days (badge on the menu) | Forgetting backups | everyone | medium | low | S | idea (panel text exists) |
+| 373 | Templates per page size (#341) | Blank start | sometimes | low | low | M | idea |
+| 374 | Tablet pen gestures: scribble to erase | Faster erase | tablet | medium | high (pen code) | M | idea (pen code untouched this round) |
+
+### Decisions (Kaif can reverse any of these)
+- **Vertical scroll = active page + neighbour pages drawn around it.** Every page keeps its own coordinates, items and undo history. The live coordinate system is the active page's; page j is drawn at y offset (j - active) × stride, stride = sheet height + gap, gap = the workspace's top and bottom margins + 48 units (so drawable margins of neighbours never overlap). Only pages that intersect the view are drawn (culling), and they are drawn into the same saved page picture as the active page, so a pen stroke costs exactly what it costs today.
+- **Which page is active**: when a scroll / pinch / pan settles (wheel, three-finger pan, keys, zoom buttons), the page under the centre of the view becomes active; the view is shifted by the stride so nothing moves on screen. A pen or mouse press on another page makes that page active first and then the press works normally (the stroke is not lost). Becoming active ends a selection on the old page, like changing pages today.
+- **Unchanged**: hit testing, selection, eraser, connectors and snapping work on the active page only; a stroke started on a page is clamped to that page's workspace; minimap shows the active page; present mode shows one page at a time; exports are per page as today; page strip / overview / PageUp / PageDown jump to a page at the same place in it (in scroll layout that reads as scrolling to it).
+- **Saved format**: page `layout: 'scroll'` (missing = separate pages). Unknown layout words are kept and treated as separate pages; a non-string value marks the parse lossy. Version stays 1. Layout is per diagram (like page size), not an undo step, autosaved.
+- **Print margin guide** and per-device switches are not saved in the diagram.
+
+### Acceptance criteria (picked items)
+337. **Vertical scroll**: with Layout → Vertical scroll the user sees the diagram's pages one under another with a desk gap; the mouse wheel / trackpad (desktop) and three-finger pan (tablet) scroll through them; writing with the pen on any visible page writes on that page; pinch zoom, Raw mode and writing feel unchanged (benchmark recorded); undo / redo affect the page last written on; add / duplicate / delete / reorder pages update the stack; reload keeps the layout; a file without `layout` opens and re-saves unchanged.
+356. **Layout picker**: the Page section (desktop menu sheet and tablet menu) has a Separate pages / Vertical scroll switch with the current one marked; the folded Page section summary shows it ("A4 portrait · Scroll"); the palette lists "Page layout: Vertical scroll" / "Page layout: Separate pages"; the new-diagram chooser offers it and remembers it.
+338. **Page breaks**: in scroll layout each page shows "Page n" (and its name) just above it; when scrolling makes another page active, a short "Page 3 of 7" pill appears and fades.
+357. **Fit width**: Shift+4 (desktop), the zoom menu and the palette "Fit width" make the page width fill the window and keep the top of the current view.
+339. **PNG per page**: the export dialog has "PNG (each page)" that saves one zip with page-1.png … page-N.png (board background, scale and Transparent options as PNG), named after the diagram.
+354. **Library badges**: cards / rows of diagrams with a page size other than the standard one show a small badge with the size ("A4", "Slide 16:9"), and "Scroll" for the scroll layout; the standard page shows none.
+353. **Print margins**: on A4, A5 and Letter pages the user can turn on "Print margins" (Page section, palette) and sees a faint dashed rectangle 0.5 in inside the page edge; screen only (not in exports or thumbnails); remembered on the device.
+351. **New from keys**: Ctrl+N (desktop) and the File panel "New" create a diagram with the board, theme, canvas, page size and layout last chosen in the new-diagram chooser.
+349. **Back up a folder**: the Library folder menu (and the Storage panel backup block when a folder is open) offers "Back up this folder", which saves the same `.inkpadbackup` format holding that folder and its subfolders only; restore works on it like on a full backup.
+352. **Lane fit everywhere**: on a Lanes canvas with "Keep boxes inside lanes" on, pasted boxes, inserted shapes / logos and quick-create boxes slide into the lane holding their centre (same undo step); Alt (desktop) skips for paste.
