@@ -27,6 +27,11 @@ What got there: cached path is the only default (direct limit 0), the whole page
 - Checks run: npm test 2065 pass / 0 fail, npm run build ok; `tests/pageSize.test.mjs` covers the format round trip, sizes, effective sheet, viewport, Cornell / lanes on A4 and Slide, wiring.
 - Not verified: everything on the tablet / desktop screen (no S Pen, no real viewport), the pen-writing benchmark (not run headlessly). Known: a new diagram always starts on the standard page; lane / Cornell marks use the effective (possibly enlarged) width.
 - Next: picker UI in the menu (#327), page PDF (#331), new-diagram chooser size.
+### 2026-11-28 — Library backup and restore (#334, #335, #336) (branch `desktop-20x`)
+- Added `src/zipStore.ts` (STORE zip writer; reader with CRC check, DEFLATE via DecompressionStream, traversal names rejected), `src/libraryBackup.ts` (createBackup + verify, readBackup, planRestore, restoreBackup with skip / keep-both / overwrite-newer, backupToFolder / readBackupFolder, last-backup text), optional `StorageBackend.loadText` (browser, device, Drive fresh text), `src/app/backupActions.ts`, `src/app/BackupDialog.tsx`, a Backup block in the Storage panel and palette entries "Back up library" / "Restore from backup". Format: `InkPad-backup-<date>.inkpadbackup` zip, `manifest.json` (format 'inkpad-backup', version 1) + `diagrams/<folders>/<title>.inkpad` raw text.
+- Source storage is only read; restore never removes, moves or deletes; a lossy / newer-format diagram is kept raw in the backup and refused on restore.
+- Checks: tests/zipStore.test.mjs, tests/libraryBackup.test.mjs, tests/libraryBackupWiring.test.mjs; npm test 2084 pass / 0 fail; npm run build ok.
+- Not verified: real Google Drive, real File System Access folder pickers, tablet touch layout of the dialog.
 
 ### 2026-11-28 — Autonomous feature round 12: canvas focus continues (branch `desktop-20x`, synced to `ui-polish`)
 - Commits b5d848f..(this entry). Candidates #296-#325, decisions and acceptance criteria: docs/feature-backlog.md "Round 12". Opus planned, merged, reviewed and walked; six Sonnet agents built (five in parallel worktrees, then one on top), one Sonnet agent fixed the review findings. UI round 7 from the UI job merged in (f47996f).

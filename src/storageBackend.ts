@@ -1,5 +1,5 @@
 import type { InkPadDocument } from './documentFormat'
-import { createDocumentId, createFolderId, deleteFolderRecord, deleteStoredDocument, listFolders, listStoredDocuments, loadStoredDocument, saveFolder, saveStoredDocument, setDocumentFolder, type DocumentSummary, type FolderRecord } from './documentStore'
+import { createDocumentId, createFolderId, deleteFolderRecord, deleteStoredDocument, listFolders, listStoredDocuments, loadStoredDocument, loadStoredText, saveFolder, saveStoredDocument, setDocumentFolder, type DocumentSummary, type FolderRecord } from './documentStore'
 import { canMoveFolder, cleanFolderName, folderAndDescendantIds, folderMoveRefusalText } from './folderTree'
 
 /**
@@ -21,6 +21,11 @@ export type StorageBackend = {
   load(id: string, onFresher?: (document: InkPadDocument) => boolean | void): Promise<InkPadDocument | null>
   /** Only on backends that answer load() from a browser copy (Google Drive): loads the current stored version, never the copy. */
   loadFresh?(id: string): Promise<InkPadDocument | null>
+  /**
+   * The stored text of a diagram exactly as the storage holds it (never a browser copy), for backups. null when the diagram does not exist.
+   * Unlike load() it does not parse, so a diagram from a newer InkPad or with unreadable parts is still returned whole.
+   */
+  loadText?(id: string): Promise<string | null>
   /** The folder and diagram list from the last time it was fetched, for showing something instantly while the new one loads. */
   listCached?(): Promise<{ documents: DocumentSummary[]; folders: FolderRecord[] } | null>
   /** Saves a diagram. id null = new diagram in folderId. Returns the id, which can change when the title or location changes. */
@@ -94,6 +99,7 @@ export function createBrowserBackend(): StorageBackend {
       return { documents, folders }
     },
     load: loadStoredDocument,
+    loadText: loadStoredText,
     async save(id, document, folderId) {
       const target = id ?? createDocumentId()
       await saveStoredDocument(target, document)

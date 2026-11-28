@@ -55,7 +55,7 @@ async function browserBackend(initial) {
 export const listFolders = async () => globalThis.__folders.map((x) => ({ ...x }))
 export const saveFolder = async (x) => { globalThis.__folders = globalThis.__folders.filter((y) => y.id !== x.id).concat([{ ...x }]) }
 export const deleteFolderRecord = async () => {}; export const deleteStoredDocument = async () => {}; export const listStoredDocuments = async () => []
-export const loadStoredDocument = async () => null; export const saveStoredDocument = async () => {}; export const setDocumentFolder = async () => {}`
+export const loadStoredDocument = async () => null; export const loadStoredText = async () => null; export const saveStoredDocument = async () => {}; export const setDocumentFolder = async () => {}`
   globalThis.__folders = initial.map((x) => ({ ...x }))
   const out = (path) => ts.transpileModule(src(path), { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } }).outputText
   const url = (text) => `data:text/javascript;base64,${Buffer.from(text).toString('base64')}`

@@ -112,6 +112,7 @@ import { DIAGRAM_TEMPLATES, buildTemplate } from './diagramTemplates'
 import { addUserTemplate, loadUserTemplates, newTemplateId, removeUserTemplate, saveUserTemplates, userTemplatesBlockedMessage, type UserTemplate } from './userTemplates'
 import { statusLabel } from './FilePanel'
 import { StoragePanel } from './StoragePanel'
+import { BackupDialog, type BackupDialogMode } from './app/BackupDialog'
 import { CLASS_BOX_DEFAULT_STROKE_WIDTH, EMPTY_CLASS_BOX, createClassBox, fitClassBoxBounds, isEmptyClassBox, normalizeClassBoxContent, sameClassBoxContent } from './classBoxLayout'
 import { buildEditedLabel, prepareEditorFit } from './textFit'
 import { facingSideSnap, penConnectorFor } from './penConnector'
@@ -556,7 +557,7 @@ function App() {
 
   const {
     filePanelOpen, setFilePanelOpen, refreshLibrary, refreshLibraryIfStale, thumbnails, captureThumbnail, renderPageThumbnail, starredIds, toggleStar, docTitle, saveStatus, autosavePending, fileNotice, setFileNotice, library, folders, currentDocId,
-    storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice,
+    storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine,
     newDiagramIn, createFolder, renameFolder, deleteFolder, releaseFolderTarget, moveDiagram, moveFolder,
     loadForSearch, scheduleAutosave: scheduleAutosaveBase, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram,
     exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, copyPngToClipboard, transparentExport, setTransparentExport, exportToNotebookLm, exportBusy,
@@ -757,6 +758,7 @@ function App() {
   }
 
   const [pageOverviewOpen, setPageOverviewOpen] = useState(false)
+  const [backupDialog, setBackupDialog] = useState<BackupDialogMode | null>(null)
   /** Names a page (empty text clears it). Document metadata, not canvas undo history: it is just saved. */
   const renamePage = (index: number, raw: string) => {
     const slot = pagesRef.current[index]
@@ -6196,6 +6198,8 @@ function App() {
     ...(newShapeStyle ? [{ id: 'style:reset-default', label: 'Reset default shape style', group: 'Edit', keywords: 'default style new shapes normal clear', run: () => { resetDefaultShapeStyle() } }] : []),
     { id: 'export:mermaid-copy', label: 'Copy as Mermaid', group: 'Export', keywords: 'flowchart diagram text copy markdown', run: copyMermaid },
     { id: 'export:outline-download', label: 'Download outline (.md)', group: 'Export', keywords: 'markdown text summary file', run: downloadOutline },
+    { id: 'storage:backup', label: 'Back up library', group: 'Export', keywords: 'backup save everything folders diagrams zip download safety copy', run: () => setBackupDialog('backup-download') },
+    { id: 'storage:restore', label: 'Restore from backup', group: 'Export', keywords: 'restore backup import library rebuild recover inkpadbackup', run: () => setBackupDialog('restore-file') },
     { id: 'export:notebooklm', label: 'Export for NotebookLM', group: 'Export', keywords: 'notebook lm google', run: () => void exportToNotebookLm() },
     ...(inputMode === 'desktop' ? [{ id: 'setting:grid-snap', label: gridSnap ? 'Snap to grid: off' : 'Snap to grid: on', group: 'Settings', keywords: 'snap grid align dots', run: () => updateGridSnap(!gridSnapRef.current) }] : []),
     ...(inputMode === 'desktop' ? [
@@ -6994,7 +6998,10 @@ function App() {
         onConnectDrive={() => void connectDrive()}
         onUseBrowserStorage={() => void useBrowserStorage()}
         onCopyBrowserHere={() => void copyBrowserToDevice()}
+        lastBackupLine={lastBackupLine}
+        onOpenBackup={(mode) => setBackupDialog(mode)}
       />}
+      {backupDialog && <BackupDialog key={backupDialog} mode={backupDialog} api={backupApi} onClose={() => setBackupDialog(null)} />}
       {libraryOpen && <HomeScreen
         loadForSearch={loadForSearch}
         library={library}

@@ -88,6 +88,14 @@ export async function loadStoredDocument(id: string): Promise<InkPadDocument | n
   return documentFromRecord(record)
 }
 
+/** The diagram's stored text as is (an older object record is written out as text). null when there is no such diagram. */
+export async function loadStoredText(id: string): Promise<string | null> {
+  const record = await run<StoredDocument | undefined>('readonly', (store) => store.get(id))
+  if (!record) return null
+  if (record.json !== undefined) return record.json
+  return record.document ? stringifyDocument(record.document) : null
+}
+
 export async function deleteStoredDocument(id: string): Promise<void> {
   await run('readwrite', (store) => store.delete(id))
   await run('readwrite', (store) => store.delete(id), PLACEMENT_STORE)

@@ -162,6 +162,18 @@ export function createDeviceBackend(root: DirHandle): StorageBackend {
     list: scan,
     load: readDocument,
 
+    async loadText(id) {
+      let file: File
+      try {
+        const dir = await getDir(root, parentOfPath(id))
+        file = await (await dir.getFileHandle(baseName(id))).getFile()
+      } catch (error) {
+        if ((error as { name?: string })?.name === 'NotFoundError') return null
+        throw error
+      }
+      return file.text()
+    },
+
     async save(id, document, folderId) {
       const text = stringifyDocument(document)
       const wanted = sanitizeName(document.title)

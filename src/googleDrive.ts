@@ -277,6 +277,20 @@ export function createDriveBackend(env: DriveEnv, options: { cache?: DriveCache 
       }
       return (await download(id))?.document ?? null
     },
+    async loadText(id) {
+      // an edit still on its way to Drive is newer than Drive's file: wait for it, and prefer an unsent browser copy
+      await (uploadQueues.get(id) ?? Promise.resolve()).catch(() => undefined)
+      let cached = null
+      try { cached = cache ? await cache.get(id) : null } catch { cached = null }
+      if (cached?.pending) return cached.text
+      try {
+        // straight from Drive, never from the browser copy, and the copy is not touched
+        return await (await call(env, `${FILES_URL}/${encodeURIComponent(id)}?alt=media`)).text()
+      } catch (error) {
+        if (error instanceof DriveHttpError && error.status === 404) return null
+        throw error
+      }
+    },
     async save(id, document: InkPadDocument, folderId) {
       const content = stringifyDocument(document)
       if (!id) {

@@ -19,6 +19,9 @@ import { effectiveCanvasType } from '../canvasTypes'
 import { renderDiagramPdf } from '../notebookExport'
 import { ensureTechLogosFor } from '../techLogos'
 import { copyAllBetweenBackends, createBrowserBackend, type StorageBackend } from '../storageBackend'
+import { lastBackupText, readLastBackup } from '../libraryBackup'
+import { storageLabel as storageLabelText } from '../StoragePanel'
+import { createBackupApi } from './backupActions'
 import type { SaveStatus } from '../FilePanel'
 import { PAGE_BACKGROUND_COLORS } from '../pageBackground'
 import { boundsWithLaneHeaders, laneSetupOnly } from '../canvasLanes'
@@ -1245,6 +1248,22 @@ export function useDocuments(host: DocumentHost) {
     void refreshLibrary()
   }
 
+  /** Backup and restore of the whole library (read-only on the source; restore never deletes). The Backup dialog talks to this, never to storage. */
+  const [backupTick, setBackupTick] = useState(0)
+  const backupStore = (() => { try { return window.localStorage } catch { return null } })()
+  const lastBackupLine = backupTick >= 0 ? lastBackupText(readLastBackup(backupStore, storage.kind)) : ''
+  const backupApi = createBackupApi({
+    storageKind: storage.kind,
+    storageLabel: storageLabelText(storage),
+    locked: storage.locked,
+    folderSupported: isDeviceFolderSupported(),
+    getBackend: () => backendRef.current,
+    getStarredIds: () => [...starredIds],
+    addLocalStars: (ids) => changeLocalStars((current) => [...new Set([...current, ...ids])]),
+    refreshLibrary,
+    onBackedUp: () => setBackupTick((tick) => tick + 1),
+  })
+
   // Google tokens last about an hour and the sign-in window only opens after a tap, so renew on a tap shortly before expiry.
   useEffect(() => {
     let renewing = false
@@ -1298,7 +1317,7 @@ export function useDocuments(host: DocumentHost) {
 
   return {
     loadForSearch, filePanelOpen, setFilePanelOpen, refreshLibrary, refreshLibraryIfStale, thumbnails, captureThumbnail, renderPageThumbnail, starredIds, toggleStar, docTitle, saveStatus, autosavePending, fileNotice, setFileNotice, library, folders, currentDocId,
-    storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice,
+    storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine,
     newDiagramIn, createFolder, renameFolder, deleteFolder, releaseFolderTarget, moveDiagram, moveFolder,
     scheduleAutosave, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram,
     exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, copyPngToClipboard, transparentExport, setTransparentExport, exportToNotebookLm, exportBusy,
