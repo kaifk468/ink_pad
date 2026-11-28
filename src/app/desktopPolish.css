@@ -93,8 +93,9 @@
 .app-shell[data-input-mode="desktop"] :where(.top-left-bar, .account-control, .tool-dock, .context-panel, .zoom-controls, .viewport-navigator, .page-controls, .ms-sheet, .canvas-context-menu) { -webkit-user-select: none; user-select: none; }
 .app-shell[data-input-mode="desktop"] :where(input, textarea, [contenteditable], .file-panel-notice, [role="alert"], [role="status"]) { -webkit-user-select: text; user-select: text; }
 .app-shell[data-input-mode="desktop"] [contenteditable="false"] { -webkit-user-select: none; user-select: none; }
-/* Menu sheet descriptions are one line with an ellipsis (brief section 8); the row title carries the full text. */
-.app-shell[data-input-mode="desktop"] .ms-desc { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+/* Menu sheet descriptions wrap to at most two lines (brief section 8, changed round 10: one-line ellipses cut "The pen …" mid-sentence at 1024 px). */
+.app-shell[data-input-mode="desktop"] .ms-desc { display: -webkit-box; overflow: hidden; line-height: 1.3; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.app-shell[data-input-mode="desktop"] .ms-row:has(.ms-desc) { padding-top: 4px; padding-bottom: 4px; }
 
 /* Navigation sheet (desktop): the body scrolls when the rows do not fit (e.g. 1440x900 with Help rows); a static scroll shadow at the cut edge shows there is more. */
 .app-shell[data-input-mode="desktop"] .ms-body {

@@ -83,8 +83,9 @@ test('round 3 walk fixes: desktop says Click to rename, chrome text unselectable
   const assert = (await import('node:assert/strict')).default
   assert.match(bar, /desktop \? 'Click to rename this diagram' : 'Tap to rename this diagram'/)
   assert.match(css, /\.tool-dock, \.context-panel[^}]*user-select: none/)
-  assert.match(css, /\.ms-desc \{[^}]*white-space: nowrap[^}]*text-overflow: ellipsis/)
-  assert.doesNotMatch(css, /\.ms-desc \{[^}]*line-clamp/)
+  // Round 10: descriptions wrap to at most two lines instead of a one-line ellipsis.
+  assert.match(css, /\.ms-desc \{[^}]*white-space: normal[^}]*-webkit-line-clamp: 2/)
+  assert.doesNotMatch(css, /\.ms-desc \{[^}]*text-overflow: ellipsis/)
 })
 
 test('a held Ctrl+S only cancels the browser dialog; the save runs on the first press', () => {
