@@ -30,6 +30,8 @@ import { boundsWithLaneHeaders, laneSetupOnly } from '../canvasLanes'
 import { isFixedPageSize } from '../pageSize'
 import { buildSheetSvg, cropSvg, getContentBounds, svgToImageBlob, svgToPngBlob } from '../sheetExport'
 import { SHEET_HEIGHT, SHEET_WIDTH } from '../viewport'
+import { pagePngProgressText, pagePngZipEntries, pagesZipFileName } from '../pagePngZip'
+import { writeZip } from '../zipStore'
 import { COPY_IMAGE_FAILED, exportBaseName, isSelectionExport, itemsForExport, readTransparentExport, usesExcalifont, writeTransparentExport } from '../exportOptions'
 import { loadExcalifontCss } from '../fontEmbed'
 import { readLastPage } from '../pages'
@@ -119,6 +121,7 @@ export function useDocuments(host: DocumentHost) {
   const setSaveStatus = (next: SaveStatus) => { saveStatusRef.current = next; setSaveStatusState(next) }
   const [fileNotice, setFileNotice] = useState<string | null>(null)
   const [exportBusy, setExportBusy] = useState(false)
+  const [pagesPngBusy, setPagesPngBusy] = useState(false)
   const [library, setLibrary] = useState<DocumentSummary[]>([])
   /** Stars kept in this browser (all stars on browser and device storage; on Drive only ones not yet uploaded). */
   const [localStars, setLocalStars] = useState<string[]>(readStarred)
@@ -977,6 +980,42 @@ export function useDocuments(host: DocumentHost) {
   }
 
   /**
+   * Saves one zip with page-1.png ... page-N.png, each drawn like the single PNG export of that page (cropped to the drawing,
+   * board background and marks, scale and Transparent honoured). Pages are drawn one by one, yielding between them. Returns an error message or null.
+   */
+  const exportPagesPng = async (scale: 1 | 2): Promise<string | null> => {
+    if (pagesPngBusy) return 'Already exporting'
+    const pageCount = hostRef.current.getPageItems().length
+    if (!hasAnyItems()) return 'Nothing to export'
+    setPagesPngBusy(true)
+    try {
+      await ensureTechLogosFor(hostRef.current.getPageItems().flat())
+      const transparent = transparentExportRef.current
+      const fontCss = usesExcalifont(hostRef.current.getPageItems().flat()) ? await loadExcalifontCss().catch(() => undefined) : undefined
+      const rendered: { pageIndex: number; png: Uint8Array }[] = []
+      for (let index = 0; index < pageCount; index += 1) {
+        setFileNotice(pagePngProgressText(index, pageCount))
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 0)) // let pen input and the UI breathe between pages
+        const exported = getImageExport(index, { transparent, ...(fontCss ? { fontCss } : {}) })
+        if (!exported) continue
+        const blob = await svgToPngBlob(exported.svg, exported.bounds.width, exported.bounds.height, scale)
+        rendered.push({ pageIndex: index, png: new Uint8Array(await blob.arrayBuffer()) })
+      }
+      if (rendered.length === 0) { setFileNotice(null); return 'Nothing to export' }
+      const zip = writeZip(pagePngZipEntries(rendered))
+      downloadBlob(new Blob([zip], { type: 'application/zip' }), pagesZipFileName(docMetaRef.current.title))
+      setFileNotice(null)
+      return null
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'PNG export failed.'
+      setFileNotice(message)
+      return message
+    } finally {
+      setPagesPngBusy(false)
+    }
+  }
+
+  /**
    * Copies the selection (or the whole page) to the system clipboard as a 2x PNG. The clipboard item gets a promise so the
    * browser keeps the click or key press as the permission gesture while the picture is made. Returns an error message or null.
    */
@@ -1368,6 +1407,6 @@ export function useDocuments(host: DocumentHost) {
     storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine,
     newDiagramIn, createFolder, renameFolder, deleteFolder, releaseFolderTarget, moveDiagram, moveFolder,
     scheduleAutosave, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram,
-    exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, exportPagesPdf, copyPngToClipboard, transparentExport, setTransparentExport, exportToNotebookLm, exportBusy,
+    exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, exportPagesPdf, exportPagesPng, pagesPngBusy, copyPngToClipboard, transparentExport, setTransparentExport, exportToNotebookLm, exportBusy,
   }
 }
