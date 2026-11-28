@@ -826,6 +826,7 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .home-list .home-card-snippet { grid-column: 1 / -1; padding: 0; }
 .home-card-folder { padding: 0 14px; color: #354fc2; font-size: 14px; font-weight: 600; }
 .home-card-meta { padding: 0 14px; color: var(--home-muted); font-size: 13px; }
+.home-badge { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 6px; background: var(--home-accent-soft); color: #3a4fc0; font-size: 12px; font-weight: 600; line-height: 1.5; vertical-align: 1px; white-space: nowrap; }
 .home-card-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 10px 10px; border-top: 1px solid var(--home-line); }
 .home-card-actions button { flex: 1 1 auto; font-size: 14px; }
 .home-list { grid-template-columns: 1fr; gap: 8px; }

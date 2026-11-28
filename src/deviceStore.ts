@@ -1,5 +1,6 @@
 import { documentItemCount, documentPageCount, DEFAULT_DOCUMENT_TITLE, DOCUMENT_FILE_EXTENSION, parseDocument, stringifyDocument, type InkPadDocument } from './documentFormat'
 import type { DocumentSummary, FolderRecord } from './documentStore'
+import { pageBadgeInfoOf, type PageBadgeInfo } from './pageBadge'
 import type { StorageBackend, UnlistedFile } from './storageBackend'
 
 /**
@@ -109,7 +110,7 @@ async function copyDirectory(from: DirHandle, to: DirHandle): Promise<void> {
 }
 
 export function createDeviceBackend(root: DirHandle): StorageBackend {
-  const summaryCache = new Map<string, { title: string; createdAt: string; itemCount: number; pageCount: number }>()
+  const summaryCache = new Map<string, { title: string; createdAt: string; itemCount: number; pageCount: number; page?: PageBadgeInfo }>()
 
   const scan = async (options?: { complete?: boolean }) => {
     const documents: DocumentSummary[] = []
@@ -133,10 +134,10 @@ export function createDeviceBackend(root: DirHandle): StorageBackend {
             if (!info) {
               const parsed = parseDocument(await file.text())
               if (!parsed.ok) { unlisted.push({ id, title: fileBase(name), updatedAt: new Date(file.lastModified).toISOString(), itemCount: 0, folderId: path }); continue }
-              info = { title: fileBase(name), createdAt: parsed.document.createdAt, itemCount: documentItemCount(parsed.document), pageCount: documentPageCount(parsed.document) }
+              info = { title: fileBase(name), createdAt: parsed.document.createdAt, itemCount: documentItemCount(parsed.document), pageCount: documentPageCount(parsed.document), ...(pageBadgeInfoOf(parsed.document.page) ? { page: pageBadgeInfoOf(parsed.document.page) } : {}) }
               summaryCache.set(key, info)
             }
-            documents.push({ id, title: info.title, updatedAt: new Date(file.lastModified).toISOString(), ...(info.createdAt ? { createdAt: info.createdAt } : {}), itemCount: info.itemCount, folderId: path, ...(info.pageCount > 1 ? { pageCount: info.pageCount } : {}) })
+            documents.push({ id, title: info.title, updatedAt: new Date(file.lastModified).toISOString(), ...(info.createdAt ? { createdAt: info.createdAt } : {}), itemCount: info.itemCount, folderId: path, ...(info.pageCount > 1 ? { pageCount: info.pageCount } : {}), ...(info.page ? { page: info.page } : {}) })
           } catch (error) {
             // An unreadable file is left out of the list rather than breaking it (a backup still reports it).
             unlisted.push({ id, title: fileBase(name), updatedAt: new Date(0).toISOString(), itemCount: 0, folderId: path, unreadable: error instanceof Error && error.message ? error.message : 'It could not be read.' })

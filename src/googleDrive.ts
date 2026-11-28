@@ -1,5 +1,6 @@
 import { documentItemCount, documentPageCount, DOCUMENT_FILE_EXTENSION, parseDocument, stringifyDocument, type InkPadDocument } from './documentFormat'
 import type { DocumentSummary, FolderRecord } from './documentStore'
+import { pageBadgeInfoOf, parsePageBadgeInfo, stringifyPageBadgeInfo } from './pageBadge'
 import { fileBase, sanitizeName } from './deviceStore'
 import { canMoveFolder, cleanFolderName, folderAndDescendantIds, folderMoveRefusalText } from './folderTree'
 import type { StorageBackend } from './storageBackend'
@@ -139,6 +140,7 @@ function organise(files: DriveFile[]) {
     ...(file.createdTime ? { createdAt: file.createdTime } : {}),
     itemCount: Number(file.appProperties?.itemCount) || 0,
     ...(Number(file.appProperties?.pageCount) > 1 ? { pageCount: Number(file.appProperties?.pageCount) } : {}),
+    ...(parsePageBadgeInfo(file.appProperties?.pageBadge) ? { page: parsePageBadgeInfo(file.appProperties?.pageBadge) } : {}),
     ...(file.appProperties?.starred === STARRED_VALUE ? { starred: true } : {}),
     folderId: parentOf(file),
   }))
@@ -172,10 +174,10 @@ export function createDriveBackend(env: DriveEnv, options: { cache?: DriveCache 
   }
 
   /** The summary tags every save carries. `pageCount` only exists for diagrams with several pages; null removes it again when pages were deleted. */
-  const summaryProperties = (itemCount: number, pageCount: number, updating: boolean) => ({ itemCount: String(itemCount), ...(pageCount > 1 ? { pageCount: String(pageCount) } : updating ? { pageCount: null } : {}) })
+  const summaryProperties = (itemCount: number, pageCount: number, updating: boolean, badge?: string) => ({ itemCount: String(itemCount), ...(pageCount > 1 ? { pageCount: String(pageCount) } : updating ? { pageCount: null } : {}), ...(badge ? { pageBadge: badge } : updating ? { pageBadge: null } : {}) })
 
-  async function create(name: string, folderId: string | null, content: string, itemCount: number, pageCount = 1): Promise<string> {
-    const { body, headers } = multipart({ name, mimeType: 'application/json', parents: [folderId ?? ROOT_ALIAS], appProperties: summaryProperties(itemCount, pageCount, false) }, content)
+  async function create(name: string, folderId: string | null, content: string, itemCount: number, pageCount = 1, badge?: string): Promise<string> {
+    const { body, headers } = multipart({ name, mimeType: 'application/json', parents: [folderId ?? ROOT_ALIAS], appProperties: summaryProperties(itemCount, pageCount, false, badge) }, content)
     const result = await (await call(env, `${UPLOAD_URL}?uploadType=multipart&fields=id,modifiedTime`, { method: 'POST', headers, body })).json() as DriveFile
     if (result.modifiedTime) knownModified.set(result.id, result.modifiedTime)
     return result.id
@@ -221,11 +223,12 @@ export function createDriveBackend(env: DriveEnv, options: { cache?: DriveCache 
     const name = `${sanitizeName(document.title)}${DOCUMENT_FILE_EXTENSION}`
     const itemCount = documentItemCount(document)
     const pageCount = documentPageCount(document)
+    const badge = stringifyPageBadgeInfo(pageBadgeInfoOf(document.page))
     const known = knownModified.get(id)
     const remote = await getMeta(id)
     if (!remote) {
       // deleted elsewhere: keep the work as a new file
-      const newId = await create(name, folderId, content, itemCount, pageCount)
+      const newId = await create(name, folderId, content, itemCount, pageCount, badge)
       await quietly(cache?.remove(id))
       await quietly(cache?.putText(newId, content, { modifiedTime: knownModified.get(newId) ?? '', pending: false }))
       return newId
@@ -239,7 +242,7 @@ export function createDriveBackend(env: DriveEnv, options: { cache?: DriveCache 
         body: JSON.stringify({ name: `${fileBase(remote.name)} (other device ${stamp})${DOCUMENT_FILE_EXTENSION}`, parents: remote.parents }),
       })
     }
-    const { body, headers } = multipart({ name, appProperties: summaryProperties(itemCount, pageCount, true) }, content)
+    const { body, headers } = multipart({ name, appProperties: summaryProperties(itemCount, pageCount, true, badge) }, content)
     const result = await (await call(env, `${UPLOAD_URL}/${encodeURIComponent(id)}?uploadType=multipart&fields=id,modifiedTime`, { method: 'PATCH', headers, body })).json() as DriveFile
     if (result.modifiedTime) knownModified.set(id, result.modifiedTime)
     // a newer edit may have been put in the browser copy while this one uploaded: it stays marked as waiting
@@ -328,7 +331,7 @@ export function createDriveBackend(env: DriveEnv, options: { cache?: DriveCache 
       const content = stringifyDocument(document)
       if (!id) {
         const name = `${sanitizeName(document.title)}${DOCUMENT_FILE_EXTENSION}`
-        const newId = await create(name, folderId, content, documentItemCount(document), documentPageCount(document))
+        const newId = await create(name, folderId, content, documentItemCount(document), documentPageCount(document), stringifyPageBadgeInfo(pageBadgeInfoOf(document.page)))
         await quietly(cache?.putText(newId, content, { modifiedTime: knownModified.get(newId) ?? '', pending: false }))
         return newId
       }
