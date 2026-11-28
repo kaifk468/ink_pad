@@ -80,7 +80,7 @@ Dark theme: **held back** (round 1 review: only token surfaces turned dark). Shi
 - Header: brand mark + save status pill.
 - **Search field** at top ("Search menu"): filters rows by label and keywords; Enter runs the first safe match (never Clear canvas).
 - Sections: **Diagram** (Library, Export and import, Storage) · **Board** (Style tiles Clean/Sketch/Chalkboard, Light/Dark, Canvas tiles, Spacing, Sheet colour; round 11) · **Preferences** (Desktop mode, Hand-drawn style, Snap and guides) · **Help** (Keyboard shortcuts, Command palette). Clear canvas sits alone at the bottom in danger colour.
-- Each row: icon | label (+ one-line description that truncates with ellipsis, full text in title) | trailing control or shortcut `kbd`. Grid layout guarantees no overlap.
+- Each row: icon | label (+ description that wraps to at most two lines; round 10 replaced the one-line ellipsis) | trailing control or shortcut `kbd`. Grid layout guarantees no overlap.
 - Tablet-only rows (One-finger pan, Two-finger tap) do not appear in Desktop mode.
 
 ### Library / folder explorer
@@ -152,3 +152,9 @@ Next (from round 6 walk and review): connecting boxes is still the biggest frict
 
 ## Board styles rule (round 8)
 - Any text drawn straight on the board (empty-state hint, captions) must switch to light ink (#eef1ec, muted at 78%) when `.canvas-stage[data-board]` is set (Dark, Chalkboard). Floating chrome stays light cards pending owner decision.
+
+## Round 10 (2026-11-29)
+- Desktop chrome tooltips: every chrome button with a `title` shows the shared dark pill (`ChromeTooltip`, styles in desktop-dock.css): 450 ms delay, instant within 600 ms of the last one, opacity fade only (none under reduced motion), shortcut in a trailing "(Ctrl+Z)" becomes a key chip. Never inside the canvas, inputs or the dock (dock keeps `DockTip`). New chrome should keep using `title="Name (Key)"`.
+- Menu sheet: descriptions wrap to two lines; the zoom control fades out while the menu is open.
+- Command palette has "New diagram…" and "Open library" (both open the Library).
+- Next: dark chrome decision for Chalkboard/Dark; backup/restore dialog polish; page-size tile units; review icon search and canvas-type picker when they land.
