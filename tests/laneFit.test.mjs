@@ -70,3 +70,17 @@ test('wiring: moves and new boxes fit into lanes, Alt skips it, the switch is in
   assert.match(app, /Keep boxes inside lanes/)
   assert.match(app, /fit: on \? undefined : false/)
 })
+
+test('round 14 (#352): paste, duplicate, inserts and quick-create fit into lanes in the same undo step; Alt skips', () => {
+  // every insert path (paste, Ctrl+D, templates, logos, HLD shapes, imports) ends in insertPasted: history first, then the lane fit
+  assert.match(app, /const insertPasted = \(result: PasteResult \| null\): boolean => \{[\s\S]{0,200}saveHistory\(\)[\s\S]{0,700}fitIntoLanes\(laneFitSkipEvent\(\), new Set\(result\.keys\)\)/)
+  // quick-create: history first, then the new box fits
+  assert.match(app, /const quickCreateShape = [\s\S]{0,1200}saveHistory\(\)[\s\S]{0,600}fitIntoLanes\(laneFitSkipEvent\(\), new Set\(\[`rectangle:\$\{made\.box\.id\}`\]\)\)/)
+  // Alt is tracked on the window (a paste has no pointer event) and goes through the same snappingSuspended check as a drag
+  assert.match(app, /const track = \(event: KeyboardEvent\) => \{ altHeldRef\.current = event\.altKey \}/)
+  assert.match(app, /const laneFitSkipEvent = \(\) => \(altHeldRef\.current \? \{ pointerType: 'mouse', altKey: true \} : null\)/)
+  assert.match(app, /if \(event && snappingSuspended\(event, inputModeRef\.current\)\) return false/)
+  // the paste, template and logo paths all reach insertPasted
+  assert.match(app, /const pasteClipboard = [\s\S]{0,700}return insertPasted\(result\)/)
+  assert.match(app, /const done = insertPasted\(sketchyRef\.current \? \{ \.\.\.result, items: withSketchSeeds\(result\.items\) \} : result\)/)
+})

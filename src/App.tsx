@@ -1170,6 +1170,18 @@ function App() {
     return true
   }
 
+  // Desktop Alt held (tracked here because a paste or a key press has no pointer event): skips the lane fit like Alt skips snapping on a drag.
+  const altHeldRef = useRef(false)
+  useEffect(() => {
+    const track = (event: KeyboardEvent) => { altHeldRef.current = event.altKey }
+    const clear = () => { altHeldRef.current = false }
+    window.addEventListener('keydown', track)
+    window.addEventListener('keyup', track)
+    window.addEventListener('blur', clear)
+    return () => { window.removeEventListener('keydown', track); window.removeEventListener('keyup', track); window.removeEventListener('blur', clear) }
+  }, [])
+  const laneFitSkipEvent = () => (altHeldRef.current ? { pointerType: 'mouse', altKey: true } : null)
+
   /** After a drag: connectors attached to the boxes that moved may switch to facing sides when that makes them clearly shorter (same undo step as the drag). */
   const switchConnectorSides = (keys: ReadonlySet<string>) => {
     const movedIds = new Set<number>()
@@ -5715,6 +5727,7 @@ function App() {
     nextTextIdRef.current = result.counters.text
     strokesRef.current = [...strokesRef.current, ...result.items]
     setHasInk(true)
+    fitIntoLanes(laneFitSkipEvent(), new Set(result.keys)) // #352: pasted / duplicated / inserted shapes, logos, HLD shapes and templates slide into their lane (same undo step; Alt skips)
     // A group is moved and resized with the select or lasso tool, so one of them is switched on first (as Select all does).
     if (!selectionMode && !lassoMode) toggleSelectTool()
     applySelectionState(normalizeSelection(result.keys))
@@ -5847,6 +5860,7 @@ function App() {
     nextConnectorIdRef.current += 1
     strokesRef.current = [...strokesRef.current, sketchyRef.current ? withSketchSeed(made.box) : made.box, made.connector]
     setHasInk(true)
+    fitIntoLanes(laneFitSkipEvent(), new Set([`rectangle:${made.box.id}`])) // #352: the new box slides into its lane (same undo step; Alt skips)
     setSelectedRectangle(made.box.id)
     updateSelectedItems([])
     renderAll()
