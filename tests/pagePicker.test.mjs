@@ -159,7 +159,7 @@ test('wiring: both menus render the picker, the sheet row is searchable, the pal
   assert.match(sheet, /id: 'page-size', section: 'Page', label: 'Page size', keywords: PAGE_PICKER_KEYWORDS/)
   assert.match(sheet, /<PageSizePicker key=\{row\.id\} variant="ms" touch=\{false\}/)
   assert.match(bar, /pageSpec\?: PageSpec/)
-  assert.match(app, /pageSpec=\{pageSpec\}\s+onPageSize=\{setPageSize\}\s+sheetEnlarged=\{sheetEnlarged\}/)
+  assert.match(app, /pageSpec=\{pageSpec\}\s+onPageSize=\{setPageSize\}\s+pageLayout=\{pageLayout\}\s+onPageLayout=\{choosePageLayout\}\s+sheetEnlarged=\{sheetEnlarged\}/)
   assert.match(app, /id: 'page:size:custom', label: 'Page size: Custom…'[^\n]*setMenuTarget\('page'\); setMenuRequest/)
   assert.match(app, /menuTarget=\{menuTarget\}/)
   // The temporary palette entries stay.

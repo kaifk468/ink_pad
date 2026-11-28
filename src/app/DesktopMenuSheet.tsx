@@ -8,9 +8,9 @@ import { BoardStylePreview, ChalkShadeSwatches, CanvasPreview, PickerTile } from
 import { LaneControls, MarksControl } from './LaneControls'
 import { filterMenuEntries, firstActionableEntry, type MenuSearchEntry } from './menuSearch'
 import { MenuSection } from './MenuSection'
-import { PageSizePicker, pagePickerProps } from './PageSizePicker'
+import { LayoutSwitch, PageSizePicker, pagePickerProps } from './PageSizePicker'
 import { boardSummary, collapsibleSectionOf, isMenuSectionOpen, type MenuSections } from './menuSections'
-import { PAGE_PICKER_KEYWORDS, pageSummary } from '../pagePicker'
+import { PAGE_LAYOUT_KEYWORDS, PAGE_PICKER_KEYWORDS, pageSummary } from '../pagePicker'
 import type { TopLeftBarProps } from './TopLeftBar'
 
 const SPACINGS: Array<{ value: PageSpacing; label: string }> = [{ value: 'narrow', label: 'Narrow' }, { value: 'standard', label: 'Standard' }, { value: 'wide', label: 'Wide' }]
@@ -72,6 +72,7 @@ export function DesktopMenuSheet(props: TopLeftBarProps & { sections: MenuSectio
     ...(picker.showSpacing ? [{ id: 'page-spacing', section: 'Board' as const, label: 'Line and dot spacing', keywords: 'narrow standard wide gap board grid lines dots', actionable: false, icon: null }] : []),
     { id: 'page-colour', section: 'Board', label: 'Sheet colour', keywords: 'background color paper white warm blue yellow green board', actionable: false, icon: null },
     { id: 'page-size', section: 'Page', label: 'Page size', keywords: PAGE_PICKER_KEYWORDS, actionable: false, icon: null },
+    { id: 'page-layout', section: 'Page', label: 'Page layout', keywords: PAGE_LAYOUT_KEYWORDS, actionable: false, icon: null },
     { id: 'desktop', section: 'Preferences', label: 'Desktop mode', desc: 'A mouse draws and edits. The pen and touch stay as they are', keywords: 'mouse tablet input pen touch', actionable: true, checked: true, icon: <><rect x="3" y="4" width="18" height="12" rx="1.5" /><path d="M8 20h8M12 16v4" /></>, run: () => { props.onInputMode('tablet'); onClose(false) } },
     { id: 'sketchy', section: 'Preferences', label: 'Hand-drawn style', desc: 'Shapes, lines and arrows look sketched. Saved with this diagram', keywords: 'sketch rough excalidraw', actionable: true, checked: props.sketchy, icon: <path d="M4 18c3-1 4-9 8-12 3 3 5 8 8 11M5 20c5 1 9 1 14 0" />, run: props.onSketchy },
     { id: 'snap', section: 'Preferences', label: 'Snap and guides', desc: 'Boxes snap to the edges and centres of nearby boxes while you drag', keywords: 'align magnet guide', actionable: true, checked: props.snapping, icon: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /><path d="M12 3v18M3 12h18" strokeDasharray="2 2" /></>, run: () => props.onSnapping(!props.snapping) },
@@ -133,7 +134,7 @@ export function DesktopMenuSheet(props: TopLeftBarProps & { sections: MenuSectio
           const list = visible.filter((row) => row.section === name)
           if (list.length === 0) return null
           const foldId = collapsibleSectionOf(name)
-          const summary = foldId === 'board' ? boardSummary(picker) : foldId === 'page' ? pageSummary(props.pageSpec) : undefined
+          const summary = foldId === 'board' ? boardSummary(picker) : foldId === 'page' ? pageSummary(props.pageSpec, props.pageLayout) : undefined
           const body = (
             <>
               {list.map((row) => {
@@ -182,6 +183,7 @@ export function DesktopMenuSheet(props: TopLeftBarProps & { sections: MenuSectio
                     </div>}</div>
                 )
                 if (row.id === 'page-size') return <PageSizePicker key={row.id} variant="ms" touch={false} {...pagePickerProps(props)} />
+                if (row.id === 'page-layout') return <LayoutSwitch key={row.id} variant="ms" layout={props.pageLayout} onLayout={props.onPageLayout} />
                 return renderRow(row)
               })}
             </>

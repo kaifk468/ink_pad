@@ -36,7 +36,7 @@ import { MAX_PREDICTION_DISTANCE_SCREEN_PX, getPointerSamples, getPredictedPoint
 import { shouldAppendStrokeSample } from './strokeSampling'
 import { getLargestMeasuredLatencyStage, PerformanceDiagnostics, type BrowserStallSummary, type StrokeDiagnosticRow } from './performanceDiagnostics'
 import { BENCHMARK_MEASURED_FRAMES, BENCHMARK_SCENE_SIZES, BENCHMARK_SEED, BENCHMARK_WARMUP_FRAMES, CONTROLLED_BENCHMARK_VIEWPORT, createBenchmarkScene, getBenchmarkEnvironment, summarizeBenchmarkSamples, type BenchmarkMode } from './performanceBenchmark'
-import { applySheetLayer, drawPageTemplateOverview, createMarksMemo, effectiveMarks, getSheetLayerState, type MarkStrength, loadPageSpacing, loadPageTemplate, pageSpacingUnits, savePageSpacing, savePageTemplate, type PageSpacing, type PageTemplate, type SheetLayerState } from './pageTemplates'
+import { applySheetLayer, drawPageTemplateOverview, getPageTemplateCss, createMarksMemo, effectiveMarks, getSheetLayerState, type MarkStrength, loadPageSpacing, loadPageTemplate, pageSpacingUnits, savePageSpacing, savePageTemplate, type PageSpacing, type PageTemplate, type SheetLayerState } from './pageTemplates'
 import { loadPageBackground, PAGE_BACKGROUND_COLORS, savePageBackground, type PageBackground } from './pageBackground'
 import { chalkGrainCssUrl, chalkTextureApplies } from './chalkTexture'
 import { boardFieldsFor, boardPalette, boardStyleOf, isDarkBoard, type BoardStyleId, type BoardTheme, type ChalkShade } from './boardStyle'
@@ -129,7 +129,8 @@ import type { TextAlign, TextFontId } from './canvasModel'
 import { useDocuments } from './app/useDocuments'
 import { newDiagramUsesHandFont } from './newDiagramChoice'
 import { SHAPE_RECOGNITION_HOLD_MS, recognizeClosedShapeOnHold, recognizeClosedShapeStroke } from './shapeRecognition'
-import { DEFAULT_ZOOM, INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM, SHEET_HEIGHT, SHEET_MIN_HEIGHT, SHEET_WIDTH, centerViewportOnPoint, nextSheetHeight, normalizeSheetHeight, sheetBoundsFor, workspaceBoundsFor, clampPointToBounds, clampTranslationToBounds, clampViewportToSheet, panViewport, rubberBandViewport, DESK_MARGIN_PX, getCoverScale, getInitialViewport, clipSegmentToBounds, fitViewportToBounds, fitViewportToBoundsInset, DESKTOP_FIT_INSETS, getMinimapGeometry, isPointWithinBounds, minimapToCanvasPoint, type MinimapGeometry, type ViewBounds, type Viewport, screenToCanvasPoint } from './viewport'
+import { DEFAULT_ZOOM, INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM, SHEET_HEIGHT, SHEET_MIN_HEIGHT, SHEET_WIDTH, centerViewportOnPoint, nextSheetHeight, normalizeSheetHeight, sheetBoundsFor, workspaceBoundsFor, clampPointToBounds, clampTranslationToBounds, clampViewportToSheet, clampViewportToStack, rubberBandViewportStack, panViewport, rubberBandViewport, DESK_MARGIN_PX, getCoverScale, getInitialViewport, clipSegmentToBounds, fitViewportToBounds, fitViewportToBoundsInset, DESKTOP_FIT_INSETS, getMinimapGeometry, isPointWithinBounds, minimapToCanvasPoint, type MinimapGeometry, type ViewBounds, type StackSpan, type Viewport, screenToCanvasPoint } from './viewport'
+import { activeSwitchShift, pageBreakLabel, pageBreakLabelColor, pageIndexAtY, pageOffsetY, pagePillText, sameStackKey, stackBounds, stackSheetPages, stackStride, visibleStackPages, type StackKey } from './pageStack'
 import { itemBottom, sheetHeightForItems } from './sheetGrowth'
 import { chosenSheetSize, effectiveSheetSize, EMPTY_PAGE_SPEC, isFixedPageSize, knownPageSize, pageSizeLabel, pageSpecFor, PAGE_SIZES, samePageSpec, stablePageSpec, standardSheetSize, type PageOrient, type PageSizeWord, type PageSpec } from './pageSize'
 import { MAX_PAGES, canAddPage, clampPageIndex, duplicatePageItems, duplicatedPageName, insertPageAfter, insertPageAt, movePage, indexAfterMove, removePageAt, writeLastPage } from './pages'
@@ -142,7 +143,10 @@ import { menuBottomClearance, labelEscapeAction, canStartCanvasGesture, canvasCu
 
 
 /** How long a toast stays on screen. */
+const NO_STACK_PAGES: number[] = []
 const TOAST_MS = 1800
+/** How long the "Page 3 of 7" pill of the vertical scroll layout stays (the fade is CSS). */
+const PAGE_PILL_MS = 1200
 const DOUBLE_TAP_MS = 400
 /** The eraser circle hides this long after the last pen event (lifting the pen away sends none). */
 const ERASER_CURSOR_QUIET_MS = 350
@@ -250,6 +254,9 @@ function App() {
   const inkLayerRef = useRef<HTMLCanvasElement | null>(null)
   const sheetLayerRef = useRef<HTMLDivElement | null>(null)
   const sheetLayerAppliedRef = useRef<Partial<SheetLayerState>>({})
+  /** The wrapper of the neighbour sheets (vertical scroll layout) and the transform last written to it. */
+  const stackLayerRef = useRef<HTMLDivElement | null>(null)
+  const stackTransformRef = useRef('')
   const sheetMarksMemoRef = useRef(createMarksMemo())
   const minimapInkLayerRef = useRef<HTMLCanvasElement | null>(null)
   // While one pen stroke is being drawn, everything already on the page is painted once into this layer and
@@ -263,7 +270,7 @@ function App() {
   // Where the browser predicts the pen will be in the next few milliseconds (drawn ahead of the ink, never saved).
   const predictedPointsRef = useRef<Point[]>([])
   const drawModeRef = useRef<DrawMode>(DIRECT_MAX_VISIBLE_POINTS <= 0 ? 'cached' : 'direct')
-  const historyCacheRef = useRef<{ snapshot: CanvasItem[]; mode: StrokeDisplayMode; theme: BoardTheme; scale: number; offsetX: number; offsetY: number; dpr: number; width: number; height: number; focus: ReadonlySet<string> | null } | null>(null)
+  const historyCacheRef = useRef<{ snapshot: CanvasItem[]; mode: StrokeDisplayMode; theme: BoardTheme; scale: number; offsetX: number; offsetY: number; dpr: number; width: number; height: number; focus: ReadonlySet<string> | null; stack: StackKey | null } | null>(null)
   const minimapRenderedAtRef = useRef(0)
   // What the saved minimap ink picture was drawn for (canvas size and map geometry); the ink is redrawn when this changes.
   const minimapInkKeyRef = useRef('')
@@ -512,6 +519,10 @@ function App() {
   const [pageMarks, setPageMarks] = useState<string | undefined>(undefined)
   const pageMarksRef = useRef<string | undefined>(undefined)
   pageMarksRef.current = pageMarks
+  /** Page layout word ('scroll' = pages stacked in one column; undefined or an unknown word = separate pages, one at a time). Saved per diagram; not an undo step (round 14). */
+  const [pageLayout, setPageLayout] = useState<string | undefined>(undefined)
+  const pageLayoutRef = useRef<string | undefined>(undefined)
+  pageLayoutRef.current = pageLayout
   const [pageLanes, setPageLanes] = useState<LaneSettings | undefined>(undefined)
   const pageLanesRef = useRef<LaneSettings | undefined>(undefined)
   pageLanesRef.current = pageLanes
@@ -573,7 +584,7 @@ function App() {
     getItems: () => strokesRef.current,
     getPageItems: () => pagesRef.current.map((slot, index) => (index === pageIndexRef.current ? strokesRef.current : slot.items)),
     getPageNames: () => pagesRef.current.map((slot) => slot.name ?? ''),
-    getPage: () => ({ template: pageTemplateRef.current, background: pageBackgroundRef.current, spacing: pageSpacingRef.current, sheetHeight: defaultSheetHeightRef.current, sketchy: sketchyRef.current, board: boardRef.current, canvas: pageCanvasRef.current, marks: pageMarksRef.current, lanes: lanesForSave(pageTemplateRef.current, pageCanvasRef.current, pageLanesRef.current), ...pageSpecRef.current }),
+    getPage: () => ({ template: pageTemplateRef.current, background: pageBackgroundRef.current, spacing: pageSpacingRef.current, sheetHeight: defaultSheetHeightRef.current, sketchy: sketchyRef.current, board: boardRef.current, canvas: pageCanvasRef.current, marks: pageMarksRef.current, layout: pageLayoutRef.current, lanes: lanesForSave(pageTemplateRef.current, pageCanvasRef.current, pageLanesRef.current), ...pageSpecRef.current }),
     getSheetSize: () => ({ width: sheetWidthRef.current, height: sheetHeightRef.current, baseHeight: sheetBaseHeightRef.current, frameWidth: sheetFrameWidthRef.current }),
     getInputMode: () => inputModeRef.current,
     isInputActive: () => activeStrokeRef.current !== null || activePointerRef.current !== null || liveCodeEditor(),
@@ -610,6 +621,8 @@ function App() {
       setPageCanvas(loaded.page.canvas)
       pageMarksRef.current = loaded.page.marks
       setPageMarks(loaded.page.marks)
+      pageLayoutRef.current = loaded.page.layout
+      setPageLayout(loaded.page.layout)
       pageLanesRef.current = loaded.page.lanes
       setPageLanes(loaded.page.lanes)
       setPageTemplate(loaded.page.template)
@@ -697,6 +710,77 @@ function App() {
     stashCurrentPage()
     resetInteractionState()
     showPageSlot(next)
+  }
+
+  // ---- Vertical scroll layout (round 14, #337): neighbour pages around the active one; geometry in src/pageStack.ts ----
+  /** True while pages are shown stacked: scroll layout, and not in present mode (which shows one page at a time in both layouts). */
+  const scrollLayoutOn = () => pageLayoutRef.current === 'scroll' && !presentModeRef.current
+  const stackStrideNow = () => stackStride(sheetHeightRef.current, workspaceBoundsRef.current)
+  /** The stack's vertical extent in the active page's coordinates, or null when the view is limited to the active sheet (separate pages, present mode). */
+  const stackSpanNow = (): StackSpan | null => {
+    if (!scrollLayoutOn()) return null
+    const bounds = stackBounds(pageIndexRef.current, pagesRef.current.length, sheetWidthRef.current, sheetHeightRef.current, stackStrideNow())
+    return { top: bounds.y, height: bounds.height }
+  }
+  /** The one place every view clamp goes through: the active sheet (separate pages, exactly as before) or the whole stack (scroll layout). `rubber` stretches past the limit while a finger drags. */
+  const clampView = (viewport: Viewport, width: number, height: number, rubber = false): Viewport => {
+    const stack = stackSpanNow()
+    if (stack) {
+      return rubber
+        ? rubberBandViewportStack(viewport, width, height, stack, sheetHeightRef.current, DESK_MARGIN_PX, sheetWidthRef.current, fitsWholeSheet())
+        : clampViewportToStack(viewport, width, height, stack, sheetHeightRef.current, DESK_MARGIN_PX, sheetWidthRef.current, fitsWholeSheet())
+    }
+    return rubber
+      ? rubberBandViewport(viewport, width, height, sheetHeightRef.current, DESK_MARGIN_PX, sheetWidthRef.current, fitsWholeSheet())
+      : clampViewportToSheet(viewport, width, height, sheetHeightRef.current, DESK_MARGIN_PX, sheetWidthRef.current, fitsWholeSheet())
+  }
+  const [pagePill, setPagePill] = useState<{ text: string; visible: boolean }>({ text: '', visible: false })
+  const pagePillTimerRef = useRef<number | null>(null)
+  /** "Page 3 of 7" for about a second (all input modes; the fade is switched off under reduced motion in CSS). */
+  const showPagePill = (text: string) => {
+    if (pagePillTimerRef.current !== null) window.clearTimeout(pagePillTimerRef.current)
+    setPagePill({ text, visible: true })
+    pagePillTimerRef.current = window.setTimeout(() => { pagePillTimerRef.current = null; setPagePill((current) => ({ ...current, visible: false })) }, PAGE_PILL_MS)
+  }
+  /**
+   * Makes page `target` the active one without anything moving on screen: the view is shifted by the page's offset FIRST (so the same
+   * place is in view), then the page is shown the way goToPage does. Refused while the pen is down. Synchronous (refs), so a pointer
+   * event can switch and carry on in the same handler.
+   */
+  const switchStackPage = (target: number, announce: boolean): boolean => {
+    const count = pagesRef.current.length
+    const next = clampPageIndex(target, count)
+    const active = pageIndexRef.current
+    if (next === active || penBusy()) return false
+    if (textEditorRef.current) commitTextEditor()
+    const viewport = viewportRef.current
+    viewportRef.current = { ...viewport, offsetY: viewport.offsetY + activeSwitchShift(next, active, stackStrideNow(), viewport.scale) }
+    goToPage(next)
+    if (announce) showPagePill(pagePillText(next, count))
+    return true
+  }
+  const stackRetryRef = useRef<number | null>(null)
+  /** True while a gesture owns the view or the page (drag, resize, marquee, lasso, connector, text editing, a finger down): the page must not change under it. */
+  const stackSwitchBlocked = () => penBusy() || textEditorRef.current !== null || codeEditorRef.current !== null || touchNav.touchCount() > 0
+    || activeQuickRef.current !== null || activeMarqueeRef.current !== null || activeConnectorRef.current !== null || activeDragRef.current !== null || activeResizeRef.current !== null
+    || activeRotateRef.current !== null || activeEndpointRef.current !== null || activeDividerRef.current !== null || activeLassoRef.current !== null || lassoDragRef.current !== null || mousePanRef.current !== null
+  /**
+   * Scrolling settled (gesture end, spring-back end, any other view change): the page under the centre of the view becomes active. Returns true when it
+   * switched (the page was drawn then, so the caller need not render). Blocked by a running gesture; tried again shortly, so a pan that ends later still lands.
+   */
+  const activateByView = (): boolean => {
+    if (!scrollLayoutOn() || pagesRef.current.length < 2) return false
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!rect || rect.height <= 0) return false
+    const viewport = viewportRef.current
+    const centreY = (rect.height / 2 - viewport.offsetY) / viewport.scale
+    const target = pageIndexAtY(centreY, pageIndexRef.current, pagesRef.current.length, sheetHeightRef.current, stackStrideNow())
+    if (target === pageIndexRef.current) return false
+    if (stackSwitchBlocked()) {
+      if (stackRetryRef.current === null) stackRetryRef.current = window.setTimeout(() => { stackRetryRef.current = null; activateByView() }, 300)
+      return false
+    }
+    return switchStackPage(target, true)
   }
 
   const addPage = () => {
@@ -2597,6 +2681,18 @@ function App() {
     return { enlarged, changed: true }
   }
 
+  /**
+   * Page layout (round 14, #337 / #356): 'scroll' stacks the pages in one column, undefined shows one page at a time. Per diagram, autosaved
+   * (the [pageLayout] effect redraws and saves), not an undo step. Leaving the stack first makes the page in view the active one, so the view stays on it.
+   */
+  const choosePageLayout = (layout: 'scroll' | undefined) => {
+    if ((pageLayoutRef.current === 'scroll') === (layout === 'scroll')) return
+    if (layout !== 'scroll' && !penBusy()) activateByView()
+    pageLayoutRef.current = layout
+    setPageLayout(layout)
+    showToast(layout === 'scroll' ? 'Page layout: Vertical scroll' : 'Page layout: Separate pages')
+  }
+
   /** Mark strength picker (Faint / Normal / Bold). Only the colour of dots, lines and lane borders changes; not an undo step. */
   const chooseMarkStrength = (strength: MarkStrength) => {
     const next = strength === 'normal' ? undefined : strength
@@ -2855,10 +2951,16 @@ function App() {
     }
     const drawMode = drawModeRef.current
     const cacheAllowed = !benchmarkBackground && nothingEdited && PAGE_CACHE_ENABLED && drawMode === 'cached'
+    // Vertical scroll layout: the neighbour pages in view are drawn into the same saved page picture as the active page. `stackNow` is what that
+    // picture depends on besides the active items (null in the separate-pages layout, so that layout compares exactly as before).
+    const stackActive = !benchmarkBackground && scrollLayoutOn()
+    const stackStep = stackActive ? stackStrideNow() : 0
+    const stackPages = stackActive ? visibleStackPages(view, pageIndexRef.current, pagesRef.current.length, sheetHeightRef.current, stackStep, workspaceBoundsRef.current) : NO_STACK_PAGES
+    const stackNow: StackKey | null = stackActive ? { pages: pagesRef.current, page: pageIndexRef.current, indexes: stackPages, items: stackPages.map((index) => pagesRef.current[index]?.items) } : null
     const cache = historyCacheRef.current
     const historyLayerNow = historyLayerRef.current
     const cacheBase = cacheAllowed && cache !== null && historyLayerNow !== null
-      && cache.dpr === dpr && cache.width === canvas.width && cache.height === canvas.height && cache.mode === strokeDisplayMode && cache.theme === theme && cache.focus === focusRef.current
+      && cache.dpr === dpr && cache.width === canvas.width && cache.height === canvas.height && cache.mode === strokeDisplayMode && cache.theme === theme && cache.focus === focusRef.current && sameStackKey(cache.stack, stackNow)
     const viewportSame = cacheBase && cache!.scale === viewport.scale && cache!.offsetX === viewport.offsetX && cache!.offsetY === viewport.offsetY
     let itemsMatch = cacheBase && sameItems(cache!.snapshot, items, items.length)
     // One item added on top since the picture was made (a stroke, or a recognized rectangle or line, a connector, a text
@@ -2941,6 +3043,12 @@ function App() {
       ))
     }
     if (benchmarkBackground) benchmarkBackground.onBackgroundRendered(performance.now() - backgroundStartedAt)
+    // The neighbour sheets (CSS) share the viewport transform, shifted so page index 0 of the stack sits at its own offset from the active page; written only when it changes.
+    const stackLayer = stackLayerRef.current
+    if (stackLayer) {
+      const transform = `translate3d(${viewport.offsetX}px, ${viewport.offsetY - pageIndexRef.current * stackStrideNow() * viewport.scale}px, 0) scale(${viewport.scale})`
+      if (stackTransformRef.current !== transform) stackLayer.style.transform = stackTransformRef.current = transform
+    }
     const drawSheetBorders = () => {
       ctx.save()
       ctx.strokeStyle = sheetBorderColor(theme)
@@ -3011,6 +3119,30 @@ function App() {
     } else {
       const redrawStartedAt = DRAW_READOUT_ENABLED && cacheAllowed ? performance.now() : 0
       if (focusRef.current !== null) focusDrawnRef.current.clear() // focus on: faded items are drawn once per full redraw (see drawItem)
+      if (stackPages.length > 0) {
+        // Neighbour pages, each translated by its offset and clipped to its own workspace, OUTSIDE the active page's workspace clip.
+        target.restore()
+        for (const index of stackPages) {
+          const slot = pagesRef.current[index]
+          if (!slot) continue
+          const dy = pageOffsetY(index, pageIndexRef.current, stackStep)
+          const shifted = { x: view.x, y: view.y - dy, width: view.width, height: view.height }
+          target.save()
+          target.translate(0, dy)
+          target.beginPath()
+          target.rect(workspaceBoundsRef.current.x, workspaceBoundsRef.current.y, workspaceBoundsRef.current.width, workspaceBoundsRef.current.height)
+          target.clip()
+          target.strokeStyle = sheetBorderColor(theme)
+          target.lineWidth = 1
+          target.strokeRect(sheetBoundsRef.current.x + 0.5, sheetBoundsRef.current.y + 0.5, sheetWidthRef.current - 1, sheetHeightRef.current - 1)
+          canvasItemsForRendering(routeConnectors(slot.items)).forEach((item) => { if (isItemVisible(item, shifted)) drawItem(target, item) })
+          target.restore()
+        }
+        target.save()
+        target.beginPath()
+        target.rect(workspaceBoundsRef.current.x, workspaceBoundsRef.current.y, workspaceBoundsRef.current.width, workspaceBoundsRef.current.height)
+        target.clip()
+      }
       canvasItemsForRendering(routeConnectors(items)).forEach((item) => { if (!isItemVisible(item, view)) return; if ((editingTextId === null || item.kind !== 'text' || item.id !== editingTextId) && (editingCodeId === null || item.kind !== 'code' || item.id !== editingCodeId)) drawItem(target, item) })
       if (redrawStartedAt) {
         // Time of this full redraw (zoom, pan, undo, erase, opening a diagram): JS drawing time, and time until the next frame starts.
@@ -3027,7 +3159,7 @@ function App() {
           historyContext.setTransform(1, 0, 0, 1, 0, 0)
           historyContext.clearRect(0, 0, historyLayer.width, historyLayer.height)
           historyContext.drawImage(inkLayer, 0, 0)
-          historyCacheRef.current = { snapshot: items.slice(), mode: strokeDisplayMode, theme, scale: viewport.scale, offsetX: viewport.offsetX, offsetY: viewport.offsetY, dpr, width: canvas.width, height: canvas.height, focus: focusRef.current }
+          historyCacheRef.current = { snapshot: items.slice(), mode: strokeDisplayMode, theme, scale: viewport.scale, offsetX: viewport.offsetX, offsetY: viewport.offsetY, dpr, width: canvas.width, height: canvas.height, focus: focusRef.current, stack: stackNow }
         }
       } else {
         historyCacheRef.current = null
@@ -3461,7 +3593,7 @@ function App() {
     setSheetWidth(nextWidth)
     historyCacheRef.current = null
     const rect = canvasRef.current?.getBoundingClientRect()
-    if (rect && rect.width > 0 && rect.height > 0) viewportRef.current = clampViewportToSheet(viewportRef.current, rect.width, rect.height, next, DESK_MARGIN_PX, nextWidth, fitsWholeSheet())
+    if (rect && rect.width > 0 && rect.height > 0) viewportRef.current = clampView(viewportRef.current, rect.width, rect.height)
     renderAll()
   }
   const applySheetHeight = (next: number) => applySheetSize(sheetWidthRef.current, next, sheetReachRef.current)
@@ -3518,7 +3650,7 @@ function App() {
     if (springFrameRef.current === null) return
     cancelSpringBack()
     const rect = canvasRef.current?.getBoundingClientRect()
-    if (rect && rect.width > 0 && rect.height > 0) viewportRef.current = clampViewportToSheet(viewportRef.current, rect.width, rect.height, sheetHeightRef.current, DESK_MARGIN_PX, sheetWidthRef.current, fitsWholeSheet())
+    if (rect && rect.width > 0 && rect.height > 0) viewportRef.current = clampView(viewportRef.current, rect.width, rect.height)
     renderAll()
   }
 
@@ -3527,11 +3659,11 @@ function App() {
     const rect = canvasRef.current?.getBoundingClientRect()
     const from = viewportRef.current
     const target = rect && rect.width > 0 && rect.height > 0
-      ? clampViewportToSheet(from, rect.width, rect.height, sheetHeightRef.current, DESK_MARGIN_PX, sheetWidthRef.current, fitsWholeSheet())
+      ? clampView(from, rect.width, rect.height)
       : from
     if (Math.abs(from.offsetX - target.offsetX) < 0.5 && Math.abs(from.offsetY - target.offsetY) < 0.5) {
       viewportGestureRef.current = false
-      renderAll()
+      if (!activateByView()) renderAll()
       return
     }
     cancelSpringBack()
@@ -3548,7 +3680,7 @@ function App() {
       springFrameRef.current = null
       viewportRef.current = target
       viewportGestureRef.current = false
-      renderAll()
+      if (!activateByView()) renderAll()
     }
     springFrameRef.current = requestAnimationFrame(step)
   }
@@ -3561,8 +3693,8 @@ function App() {
     // A finger drag may stretch the view a little past its limit (it springs back on release); everything else is held inside.
     const boundedViewport = rect
       ? (gesture
-        ? rubberBandViewport(viewport, rect.width, rect.height, sheetHeightRef.current, DESK_MARGIN_PX, sheetWidthRef.current, fitsWholeSheet())
-        : clampViewportToSheet(viewport, rect.width, rect.height, sheetHeightRef.current, DESK_MARGIN_PX, sheetWidthRef.current, fitsWholeSheet()))
+        ? clampView(viewport, rect.width, rect.height, true)
+        : clampView(viewport, rect.width, rect.height))
       : viewport
     viewportRef.current = boundedViewport
     setZoomPercent(Math.round(boundedViewport.scale * 100))
@@ -3577,7 +3709,7 @@ function App() {
       scheduleRender()
       return
     }
-    renderAll()
+    if (!activateByView()) renderAll()
   }
 
   const applyViewportRef = useRef(applyViewport)
@@ -3656,7 +3788,7 @@ function App() {
       initialViewDoneRef.current = true
       viewportRef.current = getInitialViewport(rect.width, rect.height, sheetHeightRef.current, sheetWidthRef.current, isFixedPageSize(pageSpecRef.current.size))
     }
-    viewportRef.current = clampViewportToSheet(viewportRef.current, rect.width, rect.height, sheetHeightRef.current, DESK_MARGIN_PX, sheetWidthRef.current, fitsWholeSheet())
+    viewportRef.current = clampView(viewportRef.current, rect.width, rect.height)
     setZoomPercent(Math.round(viewportRef.current.scale * 100))
     if (textEditorRef.current) setTextEditor({ ...textEditorRef.current })
     const ctx = canvas.getContext('2d', MAIN_CANVAS_OPTIONS) as CanvasRenderingContext2D | null
@@ -3723,6 +3855,17 @@ function App() {
     renderAll()
     scheduleAutosave()
   }, [board, pageCanvas, pageSpec, renderAll])
+
+  // The page layout (and present mode, which shows one page at a time) changes what is drawn around the page: drop the saved picture, hold the view to the right limits, redraw.
+  useEffect(() => {
+    historyCacheRef.current = null
+    stackTransformRef.current = ''
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (rect && rect.width > 0 && rect.height > 0) viewportRef.current = clampView(viewportRef.current, rect.width, rect.height)
+    renderAllRef.current()
+    scheduleAutosave()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageLayout, presentMode])
 
   // Mark strength and lane settings only change the sheet layer, the minimap and exports: no ink is redrawn and nothing is an undo step.
   useEffect(() => {
@@ -4298,6 +4441,13 @@ function App() {
     lastNudgeAtRef.current = null
     event.preventDefault()
     finishSpringBackNow()
+    // Vertical scroll layout: a pen or primary mouse press on another page's band makes that page active first (the view shifts so nothing moves),
+    // then the press carries on below and lands on it. Touch stays navigation. Refs are synchronous, so the stroke / click is not lost.
+    if (scrollLayoutOn() && (event.pointerType === 'pen' || (event.pointerType === 'mouse' && event.button === 0))) {
+      const pressed = getPoint(event)
+      const pressedPage = pageIndexAtY(pressed.y, pageIndexRef.current, pagesRef.current.length, sheetHeightRef.current, stackStrideNow())
+      if (pressedPage !== pageIndexRef.current) switchStackPage(pressedPage, false)
+    }
     const rawPoint = getPoint(event)
     // The desk around the page is not writable: a pen landing there does nothing.
     if (!isPointWithinBounds(rawPoint, sheetBoundsRef.current)) return
@@ -6234,6 +6384,8 @@ function App() {
       run: command.kind === 'style' ? () => chooseBoardStyle(command.style, command.dark, command.shade) : () => chooseCanvasType(command.canvas),
     })),
     { id: 'page:size:current', label: `Page size: ${pageSizeLabel(undefined)}`, group: 'Pages', keywords: 'page size paper standard default growing sheet', run: () => { setPageSize(undefined) } },
+    { id: 'page:layout:scroll', label: 'Page layout: Vertical scroll', group: 'Pages', keywords: 'page layout vertical scroll continuous stack pages one column long notes', run: () => { choosePageLayout('scroll') } },
+    { id: 'page:layout:separate', label: 'Page layout: Separate pages', group: 'Pages', keywords: 'page layout separate pages one at a time single', run: () => { choosePageLayout(undefined) } },
     ...(Object.keys(PAGE_SIZES) as Array<keyof typeof PAGE_SIZES>).flatMap((word) => (['portrait', 'landscape'] as const).map((orient) => ({ id: `page:size:${word}:${orient}`, label: `Page size: ${pageSizeLabel(word, orient)}`, group: 'Pages', keywords: `page size paper sheet ${word} ${PAGE_SIZES[word].label.toLowerCase()} ${orient} print slide`, run: () => { setPageSize(word, orient) } }))),
     { id: 'page:size:custom', label: 'Page size: Custom…', group: 'Pages', keywords: 'page size paper sheet custom width height dimensions menu', run: () => { setMenuTarget('page'); setMenuRequest((count) => count + 1) } },
     { id: 'view:fitPage', label: 'Fit page', group: 'View', keywords: 'zoom whole page sheet screen fit', run: fitPageView },
@@ -6566,9 +6718,34 @@ function App() {
     })
   })() : null
 
+  // Vertical scroll layout (round 14): copies of the sheet around the active one (within 3 pages), each at its own place in a wrapper that shares the
+  // viewport transform (written by renderAll), with the page-break label ("Page n" and the name) in the gap just above it. Absolute positions, so a
+  // page switch moves nothing here (only the wrapper transform changes, in the same frame). Hidden in present mode.
+  const stackSheets = pageLayout === 'scroll' && !presentMode ? (() => {
+    const stride = stackStrideNow()
+    const css = getPageTemplateCss(canvasType, pageSpacing, sheetMarksMemoRef.current(theme === 'light' ? undefined : palette, pageMarks, sheetColorForBoard(board, PAGE_BACKGROUND_COLORS[pageBackground]), palette.ink), pageLanes, sheetFrame)
+    const labelColor = pageBreakLabelColor(theme)
+    return (
+      <div ref={stackLayerRef} className="stack-layer" aria-hidden="true">
+        {stackSheetPages(pageIndex, pageCount).map((index) => (
+          <div
+            key={index}
+            className="sheet-layer stack-sheet"
+            data-board={chalkTextureApplies(board) ? theme : undefined}
+            style={{ width: sheetWidth, height: sheetHeight, top: index * stride, backgroundColor: sheetColorForBoard(board, PAGE_BACKGROUND_COLORS[pageBackground]), backgroundImage: css.backgroundImage, backgroundSize: css.backgroundSize, ...(css.backgroundPosition !== undefined ? { backgroundPosition: css.backgroundPosition } : {}), ...(chalkGrain ? ({ '--chalk-grain': chalkGrain } as CSSProperties) : null) }}
+          >
+            {canvasType === 'lanes' && laneHeaderLabels}
+            <span className="page-break-label" style={{ color: labelColor }}>{pageBreakLabel(index, pagesRef.current[index]?.name)}</span>
+          </div>
+        ))}
+      </div>
+    )
+  })() : null
+
   return (
     <main className={`app-shell${presentMode ? ' ui-hidden' : ''}`} data-input-mode={inputMode}>
       <section className="canvas-stage" aria-label="Drawing canvas" data-board={theme === 'light' ? undefined : theme}>
+        {stackSheets}
         <div
           ref={sheetLayerRef}
           className="sheet-layer"
@@ -6578,6 +6755,7 @@ function App() {
         >
           {canvasType === 'lanes' && laneHeaderLabels}
         </div>
+        <div className={`page-pill${pagePill.visible ? ' page-pill-visible' : ''}`} role="status" aria-live="polite">{pagePill.text}</div>
         <div ref={eraserCursorRef} className="eraser-cursor" aria-hidden="true" />
         {laserMode && <canvas ref={laserCanvasRef} className="laser-overlay" aria-hidden="true" />}
         {PEN_BUTTON_DEBUG && <div ref={penButtonReadoutRef} className="pen-button-readout" role="status">pen button: waiting for the pen</div>}
@@ -6817,6 +6995,8 @@ function App() {
           menuTarget={menuTarget}
           pageSpec={pageSpec}
           onPageSize={setPageSize}
+          pageLayout={pageLayout}
+          onPageLayout={choosePageLayout}
           sheetEnlarged={sheetEnlarged}
           pageSpacing={pageSpacing}
           onPageSpacing={setPageSpacing}

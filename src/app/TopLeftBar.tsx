@@ -13,7 +13,7 @@ import type { MarkStrength } from '../pageTemplates'
 import type { InputMode } from '../desktopInput'
 import { DesktopMenuSheet } from './DesktopMenuSheet'
 import { MenuSection } from './MenuSection'
-import { PageSizePicker, pagePickerProps } from './PageSizePicker'
+import { LayoutSwitch, PageSizePicker, pagePickerProps } from './PageSizePicker'
 import { boardSummary, loadMenuSections, openMenuSection, saveMenuSections, toggleMenuSection, type MenuSectionId, type MenuSections, type MenuSectionState } from './menuSections'
 import { pageSummary } from '../pagePicker'
 import type { PageOrient, PageSizeWord, PageSpec } from '../pageSize'
@@ -49,6 +49,9 @@ export type TopLeftBarProps = {
   pageSpec?: PageSpec
   onPageSize?: (size: PageSizeWord | undefined, orient?: PageOrient, custom?: { width?: number; height?: number }) => unknown
   sheetEnlarged?: boolean
+  /** Page layout of this diagram ('scroll' = pages stacked in one column; anything else = separate pages) and its setter (round 14). */
+  pageLayout?: string
+  onPageLayout?: (layout: 'scroll' | undefined) => void
   pageSpacing: PageSpacing
   onPageSpacing: (value: PageSpacing) => void
   /** Hand-drawn style of this diagram (the menu row shows in Desktop mode only). */
@@ -260,8 +263,9 @@ export function TopLeftBar(props: TopLeftBarProps) {
           </MenuSection>
 
           <div className="menu-divider" role="separator" />
-          <MenuSection id="page" variant="menu" title="Page" summary={pageSummary(props.pageSpec)} open={sections.state.page} onToggle={() => sections.toggle('page')}>
+          <MenuSection id="page" variant="menu" title="Page" summary={pageSummary(props.pageSpec, props.pageLayout)} open={sections.state.page} onToggle={() => sections.toggle('page')}>
             <PageSizePicker variant="menu" touch={true} {...pagePickerProps(props)} />
+            <LayoutSwitch variant="menu" layout={props.pageLayout} onLayout={props.onPageLayout} />
           </MenuSection>
 
           <div className="menu-divider" role="separator" />

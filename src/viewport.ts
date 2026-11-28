@@ -323,6 +323,23 @@ export function clampViewportToSheet(viewport: Viewport, viewportWidth: number, 
   return clampViewportToBounds({ ...viewport, scale }, viewportWidth, viewportHeight, bounds)
 }
 
+/** The vertical extent of a stack of pages in the active page's coordinates (see pageStack.ts): its top and total height. */
+export type StackSpan = { top: number; height: number }
+
+/**
+ * clampViewportToSheet for the vertical scroll layout: the zoom limits are those of one sheet, but the view may travel the
+ * whole stack (first sheet top to last sheet bottom, plus the desk margin). With a one-page stack it equals clampViewportToSheet.
+ */
+export function clampViewportToStack(viewport: Viewport, viewportWidth: number, viewportHeight: number, stack: StackSpan, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH, fitWhole = false): Viewport {
+  const sheet = sheetHeight === SHEET_HEIGHT && sheetWidth === SHEET_WIDTH ? SHEET_BOUNDS : sheetBoundsFor(sheetHeight, sheetWidth)
+  const cover = getCoverScale(viewportWidth, viewportHeight, sheet)
+  const minScale = fitWhole ? Math.min(cover, getContainScale(viewportWidth, viewportHeight, sheet)) : cover
+  const scale = Math.max(minScale, Math.min(MAX_ZOOM, viewport.scale))
+  const margin = deskMarginPx / scale
+  const bounds = { x: sheet.x - margin, y: stack.top - margin, width: sheet.width + margin * 2, height: stack.height + margin * 2 }
+  return clampViewportToBounds({ ...viewport, scale }, viewportWidth, viewportHeight, bounds)
+}
+
 /** How far a drag past an edge actually moves the view: starts 1:1 and gets harder, never beyond `max`. */
 export function rubberBandOverscroll(distance: number, max = RUBBER_BAND_MAX_PX): number {
   if (!(distance > 0) || !(max > 0)) return 0
@@ -361,4 +378,14 @@ export function getInitialViewport(viewportWidth: number, viewportHeight: number
     offsetX: viewportWidth / 2 - (sheetWidth / 2) * scale,
     offsetY: viewportHeight / 2 - (firstHeight / 2) * scale,
   }, viewportWidth, viewportHeight, sheetHeight, 0, sheetWidth)
+}
+
+/** rubberBandViewport for the vertical scroll layout: the same stretch past the limits of clampViewportToStack. */
+export function rubberBandViewportStack(viewport: Viewport, viewportWidth: number, viewportHeight: number, stack: StackSpan, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH, fitWhole = false): Viewport {
+  const hard = clampViewportToStack(viewport, viewportWidth, viewportHeight, stack, sheetHeight, deskMarginPx, sheetWidth, fitWhole)
+  const stretch = (wanted: number, limit: number) => {
+    const over = wanted - limit
+    return over === 0 ? limit : limit + Math.sign(over) * rubberBandOverscroll(Math.abs(over))
+  }
+  return { scale: hard.scale, offsetX: stretch(viewport.offsetX, hard.offsetX), offsetY: stretch(viewport.offsetY, hard.offsetY) }
 }

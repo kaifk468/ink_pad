@@ -37,6 +37,25 @@ const CLASSES: Record<Variant, { setting: string; label: string; segments: strin
   home: { setting: 'pp-setting', label: 'pp-setting-label', segments: 'home-new-theme', segment: '', note: 'home-new-note' },
 }
 
+/**
+ * Page layout switch (round 14, #356): Separate pages / Vertical scroll. `layout` is the saved word (undefined or an unknown word = separate pages).
+ * The menu variant uses 44 px segments (tablet touch targets).
+ */
+export function LayoutSwitch(props: { variant: Variant; layout: string | undefined; onLayout?: (layout: 'scroll' | undefined) => void }) {
+  const c = CLASSES[props.variant]
+  const scroll = props.layout === 'scroll'
+  return (
+    <div className={c.setting}>
+      <span className={c.label}>Layout</span>
+      <div className={`${c.segments}${props.variant === 'menu' ? ' lane-touch' : ''}`} role="group" aria-label="Page layout">
+        {([[undefined, 'Separate pages'], ['scroll', 'Vertical scroll']] as const).map(([value, label]) => (
+          <button key={label} type="button" className={`${c.segment}${scroll === (value === 'scroll') ? ' selected' : ''}`} aria-pressed={scroll === (value === 'scroll')} onClick={() => props.onLayout?.(value)}>{label}</button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function CustomField(props: { axis: CustomAxis; value: number; variant: Variant; touch: boolean; choice: PageChoice; onChange: (choice: PageChoice) => void }) {
   const { axis, value } = props
   const [draft, setDraft] = useState(String(value))

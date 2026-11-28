@@ -51,10 +51,11 @@ test('the default page limit is unchanged and rubber band forwards fitWhole', ()
 
 test('App uses one helper for fixed-size viewport clamps', () => {
   assert.match(app, /const fitsWholeSheet = \(\) => isFixedPageSize\(pageSpecRef\.current\.size\)/)
-  const calls = app.split('\n').filter((line) => /(clampViewportToSheet|rubberBandViewport)\(/.test(line) && !/^import/.test(line))
-  assert.ok(calls.length >= 6)
+  // Round 14: the clamps sit behind one helper (clampView) that picks the sheet or the stack variant; the old call sites call it.
+  const calls = app.split('\n').filter((line) => /(clampViewportToSheet|rubberBandViewport|clampViewportToStack|rubberBandViewportStack)\(/.test(line) && !/^import/.test(line))
+  assert.equal(calls.length, 4, 'only the helper calls the four clamp functions')
   for (const line of calls) assert.match(line, /fitsWholeSheet\(\)\)/, `every viewport clamp passes the helper: ${line.trim()}`)
-  assert.match(app, /rubberBandViewport\([^\n]*fitsWholeSheet\(\)\)/)
+  assert.equal((app.match(/clampView\(/g) ?? []).length, 7, 'the six old clamp sites and the layout effect go through clampView')
 })
 
 // 2. No ratchet.

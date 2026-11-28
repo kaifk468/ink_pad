@@ -46,7 +46,7 @@ export type DocumentHost = {
   getPageItems: () => CanvasItem[][]
   /** The name of every page in order ('' = unnamed), same length as getPageItems. */
   getPageNames: () => string[]
-  getPage: () => { template: DocumentPageTemplate; background: DocumentPageBackground; spacing?: DocumentPageSpacing; sheetHeight?: number; sketchy?: boolean; board?: string; canvas?: string; marks?: string; lanes?: DocumentLanes; size?: string; orient?: string; width?: number; height?: number }
+  getPage: () => { template: DocumentPageTemplate; background: DocumentPageBackground; spacing?: DocumentPageSpacing; sheetHeight?: number; sketchy?: boolean; board?: string; canvas?: string; marks?: string; layout?: string; lanes?: DocumentLanes; size?: string; orient?: string; width?: number; height?: number }
   /** The sheet the diagram is drawn on right now (effective size, for exports and thumbnails) and its base height for lanes / Cornell. Missing: the standard 2500 x page.sheetHeight sheet. */
   getSheetSize?: () => { width: number; height: number; baseHeight: number; /** The width the marks are laid out on (the chosen page width) when it is narrower than the sheet. */ frameWidth?: number }
   /** The input mode (Desktop pictures embed Excalifont; Tablet ones stay as they were). */
@@ -187,6 +187,7 @@ export function useDocuments(host: DocumentHost) {
       board: page.board,
       canvas: page.canvas,
       marks: page.marks,
+      layout: page.layout,
       lanes: page.lanes,
       size: page.size,
       orient: page.orient,
@@ -207,7 +208,7 @@ export function useDocuments(host: DocumentHost) {
    */
   const currentSignature = (): DocumentSignature => {
     const page = hostRef.current.getPage()
-    return { title: docMetaRef.current.title, template: page.template, background: page.background, spacing: page.spacing, sheetHeight: page.sheetHeight, sketchy: page.sketchy, board: page.board, canvas: page.canvas, marks: page.marks, lanes: page.lanes, size: page.size, orient: page.orient, width: page.width, height: page.height, items: (hostRef.current.getPageItems()[0] ?? []).slice(), extraPages: hostRef.current.getPageItems().slice(1).map((items) => items.slice()), pageNames: hostRef.current.getPageNames() }
+    return { title: docMetaRef.current.title, template: page.template, background: page.background, spacing: page.spacing, sheetHeight: page.sheetHeight, sketchy: page.sketchy, board: page.board, canvas: page.canvas, marks: page.marks, layout: page.layout, lanes: page.lanes, size: page.size, orient: page.orient, width: page.width, height: page.height, items: (hostRef.current.getPageItems()[0] ?? []).slice(), extraPages: hostRef.current.getPageItems().slice(1).map((items) => items.slice()), pageNames: hostRef.current.getPageNames() }
   }
 
   /**
@@ -462,7 +463,7 @@ export function useDocuments(host: DocumentHost) {
 
   const blankDocument = (template?: DocumentPageTemplate, options?: NewDiagramOptions) => {
     const page = hostRef.current.getPage()
-    if (options) return createDocument({ template: options.template, background: page.background, spacing: page.spacing, canvas: options.canvas, board: options.board, sketchy: options.sketchy, size: options.size, orient: options.orient, width: options.width, height: options.height, items: [] })
+    if (options) return createDocument({ template: options.template, background: page.background, spacing: page.spacing, canvas: options.canvas, board: options.board, sketchy: options.sketchy, layout: options.layout, size: options.size, orient: options.orient, width: options.width, height: options.height, items: [] })
     return createDocument({ template: template ?? page.template, background: page.background, spacing: page.spacing, ...(template === undefined ? { canvas: page.canvas, ...(effectiveCanvasType(page.template, page.canvas) === 'lanes' ? { lanes: laneSetupOnly(page.lanes) } : {}) } : {}), items: [] })
   }
 

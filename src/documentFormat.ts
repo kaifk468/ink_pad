@@ -45,8 +45,9 @@ export type InkPadDocument = {
    * `canvas: 'lanes'` (see DocumentLanes). Both are written only when set and are additive: the file version is unchanged.
    * `size` (page size word, see pageSize.ts; missing = the standard growing page), `orient` ('portrait' | 'landscape', only when it
    * differs from the size's default) and `width` / `height` (only with `size: 'custom'`) are additive the same way.
+   * `layout` ('scroll' = pages stacked in one column; missing = separate pages; unknown words are kept and read as separate pages).
    */
-  page: { template: DocumentPageTemplate; background: DocumentPageBackground; spacing?: DocumentPageSpacing; sheetHeight?: number; sketchy?: true; board?: string; canvas?: string; marks?: string; lanes?: DocumentLanes; size?: string; orient?: string; width?: number; height?: number }
+  page: { template: DocumentPageTemplate; background: DocumentPageBackground; spacing?: DocumentPageSpacing; sheetHeight?: number; sketchy?: true; board?: string; canvas?: string; marks?: string; layout?: string; lanes?: DocumentLanes; size?: string; orient?: string; width?: number; height?: number }
   /** Optional page names, one per page ('' = unnamed). Written only when at least one page has a name. */
   pageNames?: string[]
   /** `items` is page 1. Pages 2 and on, only when the diagram has more than one page. */
@@ -71,6 +72,8 @@ export type DocumentInput = {
   canvas?: string
   /** Mark strength ('faint', 'bold', or an unknown identifier from a newer InkPad); written only when set. */
   marks?: string
+  /** Page layout word ('scroll', or an unknown identifier from a newer InkPad); left out for separate pages. */
+  layout?: string
   /** Swimlane settings; written only when it holds something. */
   lanes?: DocumentLanes
   /** Page size word ('a4', 'slide', ... or an unknown identifier from a newer InkPad); left out for the standard page. */
@@ -124,7 +127,7 @@ export function cleanPageWord(value: unknown): string | undefined {
 }
 /** Count of present fields the current parse dropped without dropping their item or page (a bad page word, a logo on a shape that cannot carry one). */
 let droppedFieldCount = 0
-function pageWord<K extends 'board' | 'canvas' | 'marks' | 'size' | 'orient'>(key: K, value: unknown, track = false): { [P in K]?: string } {
+function pageWord<K extends 'board' | 'canvas' | 'marks' | 'layout' | 'size' | 'orient'>(key: K, value: unknown, track = false): { [P in K]?: string } {
   const word = cleanPageWord(value)
   if (track && value !== undefined && word === undefined) droppedFieldCount += 1
   return (word ? { [key]: word } : {}) as { [P in K]?: string }
@@ -232,7 +235,7 @@ export function createDocument(input: DocumentInput, now = new Date().toISOStrin
     title: cleanTitle(input.title),
     createdAt: input.createdAt ?? now,
     updatedAt: input.updatedAt ?? now,
-    page: { template: input.template, background: input.background, ...(input.spacing === 'narrow' || input.spacing === 'wide' ? { spacing: input.spacing } : {}), ...grownSheetHeight(input.sheetHeight), ...(input.sketchy === true ? { sketchy: true as const } : {}), ...pageWord('board', input.board), ...pageWord('canvas', input.canvas), ...pageWord('marks', input.marks), ...laneField(input.lanes), ...pageSizeFields(input) },
+    page: { template: input.template, background: input.background, ...(input.spacing === 'narrow' || input.spacing === 'wide' ? { spacing: input.spacing } : {}), ...grownSheetHeight(input.sheetHeight), ...(input.sketchy === true ? { sketchy: true as const } : {}), ...pageWord('board', input.board), ...pageWord('canvas', input.canvas), ...pageWord('marks', input.marks), ...pageWord('layout', input.layout), ...laneField(input.lanes), ...pageSizeFields(input) },
     ...(names ? { pageNames: names } : {}),
     items: input.items.map(copy),
     ...(extraPages.length > 0 ? { pages: extraPages.map((items) => ({ items: items.map(copy) })) } : {}),
@@ -274,11 +277,11 @@ export function documentPageCount(document: InkPadDocument): number {
 }
 
 /** An open diagram's content for "did anything change since the last save" checks. */
-export type DocumentSignature = { title: string; template: DocumentPageTemplate; background: DocumentPageBackground; spacing?: DocumentPageSpacing; sheetHeight?: number; sketchy?: boolean; board?: string; canvas?: string; marks?: string; lanes?: DocumentLanes; size?: string; orient?: string; width?: number; height?: number; items: CanvasItem[]; extraPages?: CanvasItem[][]; pageNames?: string[] }
+export type DocumentSignature = { title: string; template: DocumentPageTemplate; background: DocumentPageBackground; spacing?: DocumentPageSpacing; sheetHeight?: number; sketchy?: boolean; board?: string; canvas?: string; marks?: string; layout?: string; lanes?: DocumentLanes; size?: string; orient?: string; width?: number; height?: number; items: CanvasItem[]; extraPages?: CanvasItem[][]; pageNames?: string[] }
 
 export function sameSignature(a: DocumentSignature | null, b: DocumentSignature | null): boolean {
   if (!a || !b) return false
-  if (a.title !== b.title || a.template !== b.template || a.background !== b.background || (a.spacing ?? 'standard') !== (b.spacing ?? 'standard') || (a.sheetHeight ?? 1500) !== (b.sheetHeight ?? 1500) || (a.sketchy === true) !== (b.sketchy === true) || cleanPageWord(a.board) !== cleanPageWord(b.board) || cleanPageWord(a.canvas) !== cleanPageWord(b.canvas) || cleanPageWord(a.marks) !== cleanPageWord(b.marks) || JSON.stringify(cleanLanes(a.lanes) ?? null) !== JSON.stringify(cleanLanes(b.lanes) ?? null) || JSON.stringify(pageSizeFields(a)) !== JSON.stringify(pageSizeFields(b)) || a.items.length !== b.items.length) return false
+  if (a.title !== b.title || a.template !== b.template || a.background !== b.background || (a.spacing ?? 'standard') !== (b.spacing ?? 'standard') || (a.sheetHeight ?? 1500) !== (b.sheetHeight ?? 1500) || (a.sketchy === true) !== (b.sketchy === true) || cleanPageWord(a.board) !== cleanPageWord(b.board) || cleanPageWord(a.canvas) !== cleanPageWord(b.canvas) || cleanPageWord(a.marks) !== cleanPageWord(b.marks) || cleanPageWord(a.layout) !== cleanPageWord(b.layout) || JSON.stringify(cleanLanes(a.lanes) ?? null) !== JSON.stringify(cleanLanes(b.lanes) ?? null) || JSON.stringify(pageSizeFields(a)) !== JSON.stringify(pageSizeFields(b)) || a.items.length !== b.items.length) return false
   for (let index = 0; index < a.items.length; index += 1) if (a.items[index] !== b.items[index]) return false
   const aPages = a.extraPages ?? []
   const bPages = b.extraPages ?? []
@@ -329,7 +332,7 @@ export function documentFileName(title: string): string {
 const migrations: Record<number, (raw: Record<string, unknown>) => Record<string, unknown>> = {}
 
 const KNOWN_DOCUMENT_KEYS = new Set(['format', 'version', 'title', 'createdAt', 'updatedAt', 'page', 'items', 'pages', 'pageNames'])
-const KNOWN_PAGE_KEYS = new Set(['template', 'background', 'spacing', 'sheetHeight', 'sketchy', 'board', 'canvas', 'marks', 'lanes', 'size', 'orient', 'width', 'height'])
+const KNOWN_PAGE_KEYS = new Set(['template', 'background', 'spacing', 'sheetHeight', 'sketchy', 'board', 'canvas', 'marks', 'layout', 'lanes', 'size', 'orient', 'width', 'height'])
 const lossyParses = new WeakSet<object>()
 
 /** True when the document came from parseDocument and the parse dropped damaged items or fields this version does not know, so saving it again would lose data. */
@@ -391,6 +394,7 @@ export function parseDocument(text: string): ParseResult {
         ...pageWord('board', page.board, true),
         ...pageWord('canvas', page.canvas, true),
         ...pageWord('marks', page.marks, true),
+        ...pageWord('layout', page.layout, true),
         ...laneField(page.lanes, true),
         ...pageSizeFields(page, true),
       },

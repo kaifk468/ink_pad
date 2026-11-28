@@ -13,10 +13,10 @@ import { pageSpecFor, type PageSpec } from './pageSize'
  * `shade` is the Chalkboard shade (additive: a stored choice without it is green). `page` is the page size (round 13); it is left out
  * for Current (the standard growing page), so a choice stored before page sizes existed reads as Current.
  */
-export type NewDiagramChoice = { style: BoardStyleId; dark: boolean; canvas: CanvasType; shade: ChalkShade; page?: PageChoice }
+export type NewDiagramChoice = { style: BoardStyleId; dark: boolean; canvas: CanvasType; shade: ChalkShade; page?: PageChoice; layout?: 'scroll' }
 
 /** The fields a new diagram is created with (the additive options of onNewDiagram / newDiagramIn / newDiagram). */
-export type NewDiagramOptions = { template: PageTemplate; canvas?: string; board?: string; sketchy?: boolean } & PageSpec
+export type NewDiagramOptions = { template: PageTemplate; canvas?: string; board?: string; sketchy?: boolean; layout?: string } & PageSpec
 
 export const DEFAULT_NEW_DIAGRAM_CHOICE: NewDiagramChoice = { style: 'clean', dark: false, canvas: 'dotted', shade: 'green' }
 
@@ -34,7 +34,7 @@ export function parseNewDiagramChoice(value: string | null | undefined): NewDiag
   const style = BOARD_STYLES.find((entry) => entry.id === data.style)?.id ?? DEFAULT_NEW_DIAGRAM_CHOICE.style
   const canvas = CANVAS_TYPES.find((entry) => entry.id === data.canvas)?.id ?? DEFAULT_NEW_DIAGRAM_CHOICE.canvas
   const page = data.page && typeof data.page === 'object' ? pageChoiceOf(data.page as PageSpec) : {}
-  return { style, dark: style !== 'chalk' && data.dark === true, canvas, shade: style === 'chalk' && data.shade === 'black' ? 'black' : 'green', ...(page.size ? { page } : {}) }
+  return { style, dark: style !== 'chalk' && data.dark === true, canvas, shade: style === 'chalk' && data.shade === 'black' ? 'black' : 'green', ...(page.size ? { page } : {}), ...(data.layout === 'scroll' ? { layout: 'scroll' as const } : {}) }
 }
 
 export function loadNewDiagramChoice(storage?: Pick<Storage, 'getItem'>): NewDiagramChoice {
@@ -48,7 +48,7 @@ export function loadNewDiagramChoice(storage?: Pick<Storage, 'getItem'>): NewDia
 export function saveNewDiagramChoice(choice: NewDiagramChoice, storage?: Pick<Storage, 'setItem'>): void {
   try {
     const clean = parseNewDiagramChoice(JSON.stringify({ ...choice, page: choice.page?.size ? pageSpecFor(...setPageSizeArgs(choice.page)) : undefined }))
-    const { page, ...rest } = clean
+    const { page, ...rest } = clean // rest keeps `layout` ('scroll' only)
     ;(storage ?? window.localStorage).setItem(STORAGE_KEY, JSON.stringify({ ...rest, ...(page?.size ? { page: pageSpecFor(...setPageSizeArgs(page)) } : {}) }))
   } catch {
     // Storage can be unavailable in private browsing or restricted contexts.
@@ -61,11 +61,17 @@ export function choiceWithPage(choice: NewDiagramChoice, page: PageChoice): NewD
   return page.size ? { ...rest, page } : rest
 }
 
+/** The choice with the page layout (Separate pages removes the field, so it is never stored). */
+export function choiceWithLayout(choice: NewDiagramChoice, layout: 'scroll' | undefined): NewDiagramChoice {
+  const { layout: _old, ...rest } = choice
+  return layout === 'scroll' ? { ...rest, layout } : rest
+}
+
 /** The saved fields for a choice: template + canvas from the canvas type, board + sketchy from the style. */
 export function newDiagramOptionsFor(choice: NewDiagramChoice): NewDiagramOptions {
   const canvas = canvasFieldsFor(choice.canvas)
   const board = boardFieldsFor(choice.style, choice.dark, choice.shade)
-  return { template: canvas.template, canvas: canvas.canvas, board: board.board, sketchy: board.sketchy, ...(choice.page?.size ? pageSpecFor(...setPageSizeArgs(choice.page)) : {}) }
+  return { template: canvas.template, canvas: canvas.canvas, board: board.board, sketchy: board.sketchy, ...(choice.layout === 'scroll' ? { layout: 'scroll' } : {}), ...(choice.page?.size ? pageSpecFor(...setPageSizeArgs(choice.page)) : {}) }
 }
 
 /** Sketch and Chalkboard write new text in the hand-drawn font, as picking them on an open diagram does. */

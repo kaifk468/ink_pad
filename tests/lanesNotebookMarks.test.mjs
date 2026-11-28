@@ -400,11 +400,11 @@ test('board picker: lanes show the lane settings and hide spacing; previews exis
 
 test('wiring: the page fields flow through the open diagram, saves, exports and the sheet layer', async () => {
   const documents = await read('app/useDocuments.ts')
-  assert.match(app, /marks: pageMarksRef\.current, lanes: lanesForSave\(pageTemplateRef\.current, pageCanvasRef\.current, pageLanesRef\.current\)/)
+  assert.match(app, /marks: pageMarksRef\.current, layout: pageLayoutRef\.current, lanes: lanesForSave\(pageTemplateRef\.current, pageCanvasRef\.current, pageLanesRef\.current\)/)
   assert.match(app, /pageMarksRef\.current = loaded\.page\.marks[\s\S]{0,80}setPageMarks\(loaded\.page\.marks\)/)
   assert.match(app, /pageLanesRef\.current = loaded\.page\.lanes[\s\S]{0,80}setPageLanes\(loaded\.page\.lanes\)/)
-  assert.match(documents, /marks: page\.marks,\s*lanes: page\.lanes,/)
-  assert.match(documents, /canvas: page\.canvas, marks: page\.marks, lanes: page\.lanes, size: page\.size, orient: page\.orient, width: page\.width, height: page\.height, items:/)
+  assert.match(documents, /marks: page\.marks,\s*layout: page\.layout,\s*lanes: page\.lanes,/)
+  assert.match(documents, /canvas: page\.canvas, marks: page\.marks, layout: page\.layout, lanes: page\.lanes, size: page\.size, orient: page\.orient, width: page\.width, height: page\.height, items:/)
   assert.match(documents, /\.\.\.\(page\.marks \? \{ marks: page\.marks \} : \{\}\)/)
   assert.match(documents, /\.\.\.\(page\.lanes \? \{ lanes: page\.lanes \} : \{\}\)/)
   // A new diagram inherits the lanes only together with the canvas.

@@ -56,6 +56,16 @@ button { font: inherit; }
   box-shadow: 0 0 0 1px rgba(35, 42, 54, .10), 0 2px 12px rgba(35, 42, 54, .30);
 }
 
+/* Vertical scroll layout (round 14): neighbour sheets and their page-break labels. The wrapper shares the viewport transform (written by renderAll);
+   each sheet sits at top = page index x stride in sheet units, under the real sheet layer. */
+.stack-layer { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; pointer-events: none; }
+.stack-layer .stack-sheet { box-sizing: border-box; }
+.stack-layer .page-break-label { position: absolute; left: 0; bottom: 100%; margin-bottom: 14px; font: 600 26px/1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; white-space: nowrap; user-select: none; pointer-events: none; }
+/* "Page 3 of 7" while scrolling makes another page active (fades; no fade under reduced motion). */
+.page-pill { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); z-index: 6; padding: 6px 14px; border-radius: 999px; background: rgba(32, 33, 36, .86); color: #fff; font: 600 14px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; pointer-events: none; opacity: 0; transition: opacity .35s ease; }
+.page-pill-visible { opacity: 1; transition-duration: .1s; }
+@media (prefers-reduced-motion: reduce) { .page-pill { transition: none; } }
+
 /* Lane names (round 12): children of the sheet layer, so their pixels are sheet units. */
 .sheet-layer .lane-label { position: absolute; white-space: nowrap; font-weight: 600; line-height: 1; opacity: .75; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; user-select: none; pointer-events: none; transform-origin: center; }
 /* Chalk texture (round 12): a tiling grain on the Chalkboard sheet only. Screen only (exports stay flat); it is a

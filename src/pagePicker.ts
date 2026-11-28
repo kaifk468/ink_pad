@@ -19,6 +19,7 @@ export const PAGE_TILE_IDS: PageTileId[] = ['current', 'wide', 'a4', 'a5', 'lett
 
 /** Words that find the Page section in the menu search. */
 export const PAGE_PICKER_KEYWORDS = 'page size paper sheet current standard wide a4 a5 letter slide slides 16:9 4:3 tall custom width height portrait landscape orientation print'
+export const PAGE_LAYOUT_KEYWORDS = 'page layout vertical scroll continuous stack separate pages one at a time long notes'
 
 export type CustomAxis = 'width' | 'height'
 export const CUSTOM_LIMITS: Record<CustomAxis, { min: number; max: number }> = {
@@ -100,8 +101,9 @@ export function pageChoiceLabel(choice: PageChoice): string {
 }
 
 /** The short summary of a collapsed Page section. */
-export function pageSummary(spec: PageSpec | undefined): string {
-  return pageChoiceLabel(pageChoiceOf(spec))
+export function pageSummary(spec: PageSpec | undefined, layout?: string): string {
+  const size = pageChoiceLabel(pageChoiceOf(spec))
+  return layout === 'scroll' ? `${size} · Scroll` : size
 }
 
 /** The notice under the Page picker while content keeps the sheet larger than the chosen size. */
