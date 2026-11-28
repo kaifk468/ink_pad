@@ -626,7 +626,7 @@ export function editTargetForSelection(items: readonly CanvasItem[], keys: Reado
 
 export type ContextMenuAction = 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete' | 'selectAll' | 'bringToFront' | 'sendToBack' | 'copyPng' | 'copyStyle' | 'pasteStyle' | 'useAsDefaultStyle' | 'exportPng' | 'exportSvg'
   | 'editText' | 'zoomSelection' | 'focus' | 'lock' | 'unlock' | 'unlockAll' | 'group' | 'ungroup' | 'selectSimilar' | 'numberSteps' | 'clearSteps' | 'saveTemplate'
-  | 'sameWidth' | 'sameHeight' | 'sameSize' | 'swapPositions' | 'insertBox' | 'flipHorizontal' | 'flipVertical' | 'addBoundary' | 'selectConnected' | 'arrowBothEnds' | 'arrowOneEnd' | 'lineStraight' | 'lineElbow' | 'lineCurved' | 'cornersRound' | 'cornersSharp' | 'shapesMore'
+  | 'sameWidth' | 'sameHeight' | 'sameSize' | 'swapPositions' | 'insertBox' | 'flipHorizontal' | 'flipVertical' | 'addBoundary' | 'selectConnected' | 'arrowBothEnds' | 'arrowOneEnd' | 'lineStraight' | 'lineElbow' | 'lineCurved' | 'cornersRound' | 'cornersSharp' | 'shapesMore' | 'moreActions'
   | `shape:${string}` | `movePage:${string}`
 export type ContextMenuSection = 'clipboard' | 'text' | 'style' | 'shape' | 'arrange' | 'view' | 'lock' | 'export' | 'select' | 'flow'
 /** One row of the right-click menu. `hint` is the shortcut shown right-aligned ('' for none); a disabled row is greyed, not hidden. */
@@ -766,6 +766,23 @@ export function contextMenuEntries(state: ContextMenuState): ContextMenuEntry[] 
   ]
 }
 
+/** More than this many entries: the right-click menu keeps the common ones and puts the rest under a "More" row. */
+export const CONTEXT_MENU_MORE_THRESHOLD = 8
+/** Actions that stay visible when the menu is collapsed: clipboard, text edit, stacking order, group / lock and Select all. */
+const CONTEXT_MENU_COMMON_ACTIONS: ReadonlySet<string> = new Set(['cut', 'copy', 'paste', 'duplicate', 'delete', 'editText', 'bringToFront', 'sendToBack', 'group', 'ungroup', 'lock', 'unlock', 'unlockAll', 'selectAll'])
+
+/**
+ * Splits the menu entries into the always-visible `primary` list and the `secondary` rest (shown under the "More" row).
+ * Menus of CONTEXT_MENU_MORE_THRESHOLD entries or fewer are not split (`hasMore` false). Order inside each list is the original order;
+ * every entry is in exactly one list, so every action stays reachable.
+ */
+export function splitContextMenuEntries(entries: readonly ContextMenuEntry[]): { primary: ContextMenuEntry[]; secondary: ContextMenuEntry[]; hasMore: boolean } {
+  if (entries.length <= CONTEXT_MENU_MORE_THRESHOLD) return { primary: [...entries], secondary: [], hasMore: false }
+  const primary = entries.filter((entry) => CONTEXT_MENU_COMMON_ACTIONS.has(entry.action))
+  const secondary = entries.filter((entry) => !CONTEXT_MENU_COMMON_ACTIONS.has(entry.action))
+  return secondary.length === 0 ? { primary, secondary, hasMore: false } : { primary, secondary, hasMore: true }
+}
+
 /** The menu rows with a separator wherever the section changes; the rendered menu maps this one list. Change shape choices form ONE `chips` row. */
 export type ContextMenuRow = { separator: true } | { separator?: false; entry: ContextMenuEntry; chips?: undefined } | { separator?: false; chips: ContextMenuEntry[]; entry?: undefined }
 
@@ -825,6 +842,15 @@ export function chipBlockLayout(chips: readonly ContextMenuEntry[]): { inline: b
 export function chipBlockHeight(chips: readonly ContextMenuEntry[]): number {
   const { lines } = chipBlockLayout(chips)
   return lines * CHIP_HEIGHT + (lines - 1) * CHIP_GAP
+}
+
+/** Height of the collapsible menu: the primary rows, the "More" row and, when expanded, the secondary rows (same row numbers as contextMenuHeight). */
+export function contextMenuSplitHeight(split: { primary: readonly ContextMenuEntry[]; secondary: readonly ContextMenuEntry[]; hasMore: boolean }, expanded: boolean): number {
+  let height = contextMenuHeight(split.primary)
+  if (!split.hasMore) return height
+  height += MENU_GAP + MENU_ENTRY_HEIGHT
+  if (expanded) height += MENU_GAP + MENU_SEPARATOR_HEIGHT + contextMenuHeight(split.secondary) - MENU_PADDING * 2
+  return height
 }
 
 /** Height of the right-click menu, worked out from its rows (entries, the chip block and separators), for clampMenuPosition. */

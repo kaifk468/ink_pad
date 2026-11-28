@@ -135,7 +135,7 @@ import { PageOverview } from './app/PageOverview'
 import { PenColors } from './app/PenColors'
 import { createTouchNavigator, type NavigationSettings } from './touchNavigator'
 import { loadNavigationSettings, loadTapUndo, saveNavigationSettings, saveTapUndo } from './navigationSettings'
-import { menuBottomClearance, labelEscapeAction, canStartCanvasGesture, canvasCursor, clampMenuPosition, contextMenuHeight, contextMenuMaxHeight, CONTEXT_MENU_TOP_CLEARANCE, contextMenuRows, CONTEXT_MENU_WIDTH, loadLineDashDefault, saveLineDashDefault, clickPairOnDown, clickPairOnEnd, clickPairOnMove, clickPairOnUp, labelDoubleClickDecision, clickItemsUnchanged, type ClickPair, clickSelectTarget, contextMenuEntries, doubleClickTarget, editTargetForSelection, type ContextMenuAction, edgeHoldDecision, edgeBandBox, EDGE_HOLD_MS, escapeAction, alwaysPreventsDefault, snappingSuspended, saveToastText, shouldShowKeepToolTip, KEEP_TOOL_TIP, hitTarget, hoverTarget, rectanglePicked, nudgeStartsNewStep, normalizeSelection, isTypingTarget, exportToastText, keyCommand, loadInputMode, initialSelectionMode, loadToolLock, saveToolLock, marqueeSelection, pointerPressure, rectFromPoints, saveInputMode, shiftClickTarget, spaceIsPanKey, startsMousePan, wheelViewport, type SelectionState, type ClickTool, type HitTarget, type InputMode, type KeyCommand } from './desktopInput'
+import { menuBottomClearance, labelEscapeAction, canStartCanvasGesture, canvasCursor, clampMenuPosition, contextMenuSplitHeight, splitContextMenuEntries, contextMenuMaxHeight, CONTEXT_MENU_TOP_CLEARANCE, contextMenuRows, CONTEXT_MENU_WIDTH, loadLineDashDefault, saveLineDashDefault, clickPairOnDown, clickPairOnEnd, clickPairOnMove, clickPairOnUp, labelDoubleClickDecision, clickItemsUnchanged, type ClickPair, clickSelectTarget, contextMenuEntries, doubleClickTarget, editTargetForSelection, type ContextMenuAction, type ContextMenuEntry, edgeHoldDecision, edgeBandBox, EDGE_HOLD_MS, escapeAction, alwaysPreventsDefault, snappingSuspended, saveToastText, shouldShowKeepToolTip, KEEP_TOOL_TIP, hitTarget, hoverTarget, rectanglePicked, nudgeStartsNewStep, normalizeSelection, isTypingTarget, exportToastText, keyCommand, loadInputMode, initialSelectionMode, loadToolLock, saveToolLock, marqueeSelection, pointerPressure, rectFromPoints, saveInputMode, shiftClickTarget, spaceIsPanKey, startsMousePan, wheelViewport, type SelectionState, type ClickTool, type HitTarget, type InputMode, type KeyCommand } from './desktopInput'
 
 
 /** How long a toast stays on screen. */
@@ -377,7 +377,7 @@ function App() {
   // Step 11: the right-click menu (Desktop only), at the pointer in screen coordinates.
   // The pointer type of the latest canvas press: a double-tap by a finger or pen is not a mouse double-click.
   const lastPointerTypeRef = useRef('')
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; lockedKey: string | null; shapesExpanded?: boolean } | null>(null)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; lockedKey: string | null; shapesExpanded?: boolean; moreExpanded?: boolean } | null>(null)
   const contextMenuRef = useRef(contextMenu)
   contextMenuRef.current = contextMenu
   const contextMenuElementRef = useRef<HTMLDivElement>(null)
@@ -5791,7 +5791,8 @@ function App() {
     setContextMenu({ x: event.clientX, y: event.clientY, lockedKey })
   }
   const runContextMenuAction = (action: ContextMenuAction, lockedKey: string | null = null) => {
-    if (action === 'shapesMore') { setContextMenu((menu) => menu && { ...menu, shapesExpanded: true }); return }
+    if (action === 'shapesMore') { setContextMenu((menu) => menu && { ...menu, shapesExpanded: true, moreExpanded: true }); return }
+    if (action === 'moreActions') { setContextMenu((menu) => menu && { ...menu, moreExpanded: !menu.moreExpanded }); return }
     setContextMenu(null)
     switch (action) {
       case 'cut': cutWithToast(); break
@@ -5885,7 +5886,9 @@ function App() {
   // Opening the menu puts focus on its first enabled row so the keyboard works at once.
   useEffect(() => {
     if (contextMenu) contextMenuElementRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
-  }, [contextMenu])
+    // Opens (or reopens elsewhere) only: expanding More must keep focus on the More row.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contextMenu === null, contextMenu?.x, contextMenu?.y])
   // The menu closes on an outside press, scrolling, losing focus, or leaving Desktop mode (Escape is handled with the other keys).
   useEffect(() => {
     if (!contextMenu) return
@@ -6500,15 +6503,15 @@ function App() {
             canSelectSimilar: (() => { const key = soleSelectedKey(); return key !== null && similarItemKeys(strokesRef.current, key).length > 0 })(),
             movePages: moveMenuChips(pagesRef.current.map((slot) => slot.name ?? ''), pageIndexRef.current, canAddPage(pagesRef.current.length)),
           })
-          const position = clampMenuPosition(contextMenu.x, contextMenu.y, CONTEXT_MENU_WIDTH, contextMenuHeight(entries), window.innerWidth, window.innerHeight - menuBottomClearance(contextMenu.x, CONTEXT_MENU_WIDTH, dockRange()), CONTEXT_MENU_TOP_CLEARANCE)
+          const split = splitContextMenuEntries(entries)
+          const moreExpanded = contextMenu.moreExpanded === true
+          const position = clampMenuPosition(contextMenu.x, contextMenu.y, CONTEXT_MENU_WIDTH, contextMenuSplitHeight(split, moreExpanded), window.innerWidth, window.innerHeight - menuBottomClearance(contextMenu.x, CONTEXT_MENU_WIDTH, dockRange()), CONTEXT_MENU_TOP_CLEARANCE)
           const maxHeight = contextMenuMaxHeight(position.y, window.innerHeight, menuBottomClearance(position.x, CONTEXT_MENU_WIDTH, dockRange()))
           const origin = `${position.x < contextMenu.x ? 'right' : 'left'} ${position.y < contextMenu.y ? 'bottom' : 'top'}`
-          return (
-            <div ref={contextMenuElementRef} className="canvas-context-menu" role="menu" aria-label="Canvas actions" style={{ left: position.x, top: position.y, maxHeight, transformOrigin: origin }} onContextMenu={(event) => event.preventDefault()} onKeyDown={onContextMenuKeyDown}>
-              {contextMenuRows(entries).map((row, index) => row.separator
-                ? <div key={`separator-${index}`} className="canvas-context-separator" role="separator" />
+          const renderRows = (list: ContextMenuEntry[], tag: string) => contextMenuRows(list).map((row, index) => row.separator
+                ? <div key={`${tag}separator-${index}`} className="canvas-context-separator" role="separator" />
                 : row.chips ? (
-                  <div key={`chips-${row.chips[0].chipGroup}`} className="canvas-context-chips" role="group" aria-label={row.chips[0].chipGroup}>
+                  <div key={`${tag}chips-${row.chips[0].chipGroup}`} className="canvas-context-chips" role="group" aria-label={row.chips[0].chipGroup}>
                     <span className="canvas-context-chips-caption">{row.chips[0].chipGroup}</span>
                     <div className="canvas-context-chips-row">
                       {row.chips.map((chip) => (
@@ -6517,11 +6520,21 @@ function App() {
                     </div>
                   </div>
                 ) : (
-                  <button key={row.entry.action} type="button" role="menuitem" disabled={row.entry.disabled} onClick={() => runContextMenuAction(row.entry.action, contextMenu.lockedKey)}>
+                  <button key={`${tag}${row.entry.action}`} type="button" role="menuitem" disabled={row.entry.disabled} onClick={() => runContextMenuAction(row.entry.action, contextMenu.lockedKey)}>
                     <span>{row.entry.label}</span>
                     {row.entry.hint && <kbd className="canvas-context-hint">{row.entry.hint}</kbd>}
                   </button>
-                ))}
+                ))
+          return (
+            <div ref={contextMenuElementRef} className="canvas-context-menu" role="menu" aria-label="Canvas actions" style={{ left: position.x, top: position.y, maxHeight, transformOrigin: origin }} onContextMenu={(event) => event.preventDefault()} onKeyDown={onContextMenuKeyDown}>
+              {renderRows(split.primary, 'p-')}
+              {split.hasMore && (
+                <button type="button" role="menuitem" className="canvas-context-more" aria-expanded={moreExpanded} onClick={() => runContextMenuAction('moreActions', contextMenu.lockedKey)}>
+                  <span>{moreExpanded ? 'Fewer actions' : 'More actions'}</span>
+                  <svg className="canvas-context-more-chevron" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                </button>
+              )}
+              {split.hasMore && moreExpanded && <><div className="canvas-context-separator" role="separator" />{renderRows(split.secondary, 's-')}</>}
             </div>
           )
         })()}

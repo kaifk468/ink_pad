@@ -79,7 +79,7 @@
 .app-shell[data-input-mode="desktop"] .uml-toolbox-restore .dock-tip {
   position: absolute; right: calc(100% + 10px); top: 50%; z-index: 6;
   display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 8px;
-  background: var(--ip-text); color: #fff; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
+  background: var(--ip-text); color: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, .22), 0 4px 12px rgba(0, 0, 0, .28); font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
   opacity: 0; transform: translate(4px, -50%); pointer-events: none;
   transition: opacity var(--ip-dur-fast) var(--ip-ease-out), transform var(--ip-dur-fast) var(--ip-ease-out);
 }

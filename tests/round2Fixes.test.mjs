@@ -6,8 +6,8 @@ const read = (path) => readFile(new URL(`../src/${path}`, import.meta.url), 'utf
 
 test('options panel height leaves room for the zoom controls and scrolls with a shadow', async () => {
   const css = await read('app/desktop-panels.css')
-  assert.match(css, /max-height: calc\(100vh - 84px - 100px\)/)
-  assert.match(css, /max-width: 1157px\) \{[^}]*calc\(100vh - 84px - 154px\)/)
+  assert.match(css, /max-height: calc\(100vh - 84px - 84px\)/)
+  assert.match(css, /max-width: 1157px\) \{[^}]*calc\(100vh - 84px - 138px\)/)
   assert.match(css, /no-repeat local/)
   assert.doesNotMatch(css, /100vh - 250px/)
 })
@@ -41,4 +41,26 @@ test('desktop status pill stays in focus mode (Export hides); the menu sheet no 
 test('a failed PNG export on desktop is a toast only (no file notice)', async () => {
   const hook = await read('app/useDocuments.ts')
   assert.match(hook, /if \(!quiet\) setFileNotice\(message\)/)
+})
+
+test('desktop options panel is docked bottom-left so the upper-left of an empty board stays clear', async () => {
+  const css = await read('app/desktop-panels.css')
+  const panel = css.match(/\.context-panel\.desktop-left \{[^}]*\}/)[0]
+  assert.match(panel, /top: auto; bottom: 84px;/)
+  assert.match(css, /max-width: 1157px\) \{[^}]*desktop-left \{ bottom: 138px;/)
+  assert.match(css, /color-picker-popover \{[^}]*bottom: 84px;/)
+})
+
+test('every desktop dock button with an aria-label carries a DockTip, and the tip has a light ring for dark boards', async () => {
+  const dock = await read('app/ToolDock.tsx')
+  const css = await read('app/desktop-dock.css')
+  const desktopBlock = dock.slice(dock.indexOf('if (props.desktop) {'), dock.indexOf('  return (\n    <nav', dock.indexOf('if (props.desktop) {') + 10) )
+  // Each desktop-only button (shape, text, system shapes) renders a DockTip; the shared pieces (pen, eraser, select, lasso, connector, class box, lock) use label() which does.
+  for (const name of ['shape-draw-button', 'text-tool-button', 'hld-tool-button']) {
+    const at = desktopBlock.indexOf(name)
+    assert.ok(at > 0, name)
+    assert.match(desktopBlock.slice(at, at + 900), /<DockTip /, name)
+  }
+  assert.match(dock, /props\.desktop\s*\n?\s*\? <DockTip name=\{name\}/)
+  assert.match(css, /\.dock-tip \{[^}]*box-shadow: 0 0 0 1px rgba\(255, 255, 255, \.22\)/)
 })
