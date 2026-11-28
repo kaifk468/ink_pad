@@ -122,6 +122,8 @@ export function useDocuments(host: DocumentHost) {
   const [fileNotice, setFileNotice] = useState<string | null>(null)
   const [exportBusy, setExportBusy] = useState(false)
   const [pagesPngBusy, setPagesPngBusy] = useState(false)
+  /** Synchronous guard: two quick starts both see the same React state, so the busy flag is also a ref. */
+  const pagesPngRunningRef = useRef(false)
   const [library, setLibrary] = useState<DocumentSummary[]>([])
   /** Stars kept in this browser (all stars on browser and device storage; on Drive only ones not yet uploaded). */
   const [localStars, setLocalStars] = useState<string[]>(readStarred)
@@ -812,10 +814,10 @@ export function useDocuments(host: DocumentHost) {
     writeTransparentExport(typeof localStorage === 'undefined' ? null : localStorage, value)
   }
 
-  type ImageExportOptions = { keys?: ReadonlySet<string> | null; transparent?: boolean; fontCss?: string; /** The whole sheet instead of the drawing's crop, and a page even when it is blank (page PDF). */ fullSheet?: boolean }
+  type ImageExportOptions = { keys?: ReadonlySet<string> | null; transparent?: boolean; fontCss?: string; /** The whole sheet instead of the drawing's crop, and a page even when it is blank (page PDF). */ fullSheet?: boolean; /** This page's items taken earlier (the PNG zip snapshots every page first, so a page change during the export cannot mix pages). */ items?: ReturnType<typeof hostRef.current.getItems> }
   /** The picture of one page: the one on screen for exports, the first page for the Library picture. */
   const getImageExport = (which: 'current' | 'first' | number = 'current', options: ImageExportOptions = {}) => {
-    const all = which === 'current' ? hostRef.current.getItems() : (hostRef.current.getPageItems()[which === 'first' ? 0 : which] ?? [])
+    const all = options.items ?? (which === 'current' ? hostRef.current.getItems() : (hostRef.current.getPageItems()[which === 'first' ? 0 : which] ?? []))
     const items = itemsForExport(all, options.keys)
     const page = hostRef.current.getPage()
     const sheet = currentSheet()
@@ -984,19 +986,22 @@ export function useDocuments(host: DocumentHost) {
    * board background and marks, scale and Transparent honoured). Pages are drawn one by one, yielding between them. Returns an error message or null.
    */
   const exportPagesPng = async (scale: 1 | 2): Promise<string | null> => {
-    if (pagesPngBusy) return 'Already exporting'
-    const pageCount = hostRef.current.getPageItems().length
+    if (pagesPngBusy || pagesPngRunningRef.current) return 'Already exporting'
+    // Every page's items are taken now; the loop below draws these, whatever happens to the pages meanwhile.
+    const snapshot = hostRef.current.getPageItems().map((items) => items.slice())
+    const pageCount = snapshot.length
     if (!hasAnyItems()) return 'Nothing to export'
+    pagesPngRunningRef.current = true
     setPagesPngBusy(true)
     try {
-      await ensureTechLogosFor(hostRef.current.getPageItems().flat())
+      await ensureTechLogosFor(snapshot.flat())
       const transparent = transparentExportRef.current
-      const fontCss = usesExcalifont(hostRef.current.getPageItems().flat()) ? await loadExcalifontCss().catch(() => undefined) : undefined
+      const fontCss = usesExcalifont(snapshot.flat()) ? await loadExcalifontCss().catch(() => undefined) : undefined
       const rendered: { pageIndex: number; png: Uint8Array }[] = []
       for (let index = 0; index < pageCount; index += 1) {
         setFileNotice(pagePngProgressText(index, pageCount))
         await new Promise<void>((resolve) => window.setTimeout(resolve, 0)) // let pen input and the UI breathe between pages
-        const exported = getImageExport(index, { transparent, ...(fontCss ? { fontCss } : {}) })
+        const exported = getImageExport(index, { transparent, items: snapshot[index], ...(fontCss ? { fontCss } : {}) })
         if (!exported) continue
         const blob = await svgToPngBlob(exported.svg, exported.bounds.width, exported.bounds.height, scale)
         rendered.push({ pageIndex: index, png: new Uint8Array(await blob.arrayBuffer()) })
@@ -1011,6 +1016,7 @@ export function useDocuments(host: DocumentHost) {
       setFileNotice(message)
       return message
     } finally {
+      pagesPngRunningRef.current = false
       setPagesPngBusy(false)
     }
   }

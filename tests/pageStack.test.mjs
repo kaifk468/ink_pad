@@ -328,7 +328,8 @@ test('wiring: neighbour pages are drawn outside the active workspace clip, insid
 })
 
 test('wiring: the saved page picture is keyed on the layout, the pages array, the page index and the neighbour lists', () => {
-  assert.match(app, /const stackNow: StackKey \| null = stackActive \? \{ pages: pagesRef\.current, page: pageIndexRef\.current, indexes: stackPages, items: stackPages\.map/)
+  assert.match(app, /const stackNow: StackKey \| null = stackMemo \? stackMemo\.key : null/)
+  assert.match(app, /key: \{ pages, page: pageIndexRef\.current, indexes, items: indexes\.map/)
   assert.match(app, /cache\.focus === focusRef\.current && sameStackKey\(cache\.stack, stackNow\)/)
   assert.match(app, /focus: focusRef\.current, stack: stackNow \}/)
   assert.match(app, /focus: ReadonlySet<string> \| null; stack: StackKey \| null \}/)
@@ -354,7 +355,7 @@ test('wiring: the switch shifts the view first, then shows the page like goToPag
   const body = app.slice(app.indexOf('const switchStackPage = '), app.indexOf('const stackRetryRef'))
   assert.match(body, /if \(next === active \|\| penBusy\(\)\) return false/)
   assert.ok(body.indexOf('commitTextEditor()') < body.indexOf('viewportRef.current = {'))
-  assert.ok(body.indexOf('viewportRef.current = {') < body.indexOf('goToPage(next)'))
+  assert.ok(body.indexOf('viewportRef.current = {') < body.indexOf('goToPage(next, true)'))
   assert.match(body, /activeSwitchShift\(next, active, stackStrideNow\(\), viewport\.scale\)/)
 })
 
@@ -379,7 +380,7 @@ test('wiring: present mode hides the neighbours in both layouts, and separate pa
   assert.match(app, /\}, \[pageLayout, presentMode\]\)/)
   const clamp = app.slice(app.indexOf('const clampView = '), app.indexOf('const [pagePill'))
   assert.match(clamp, /const stack = stackSpanNow\(\)\s+if \(stack\) \{/)
-  assert.match(clamp, /\? rubberBandViewport\(viewport, width, height, sheetHeightRef\.current, DESK_MARGIN_PX, sheetWidthRef\.current, fitsWholeSheet\(\)\)\s+: clampViewportToSheet\(viewport, width, height, sheetHeightRef\.current, DESK_MARGIN_PX, sheetWidthRef\.current, fitsWholeSheet\(\)\)/)
+  assert.match(clamp, /\? rubberBandViewport\(viewport, width, height, sheetHeightRef\.current, DESK_MARGIN_PX, sheetWidthRef\.current, fitsWholeSheet\(\), fitWidthFloorRef\.current \?\? undefined\)\s+: clampViewportToSheet\(viewport, width, height, sheetHeightRef\.current, DESK_MARGIN_PX, sheetWidthRef\.current, fitsWholeSheet\(\), fitWidthFloorRef\.current \?\? undefined\)/)
   assert.match(app, /const stackSpanNow = \(\): StackSpan \| null => \{\s+if \(!scrollLayoutOn\(\)\) return null/)
 })
 

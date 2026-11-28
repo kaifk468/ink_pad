@@ -320,11 +320,12 @@ export function getContainScale(viewportWidth: number, viewportHeight: number, b
  * (screen px) of desk beyond each edge. With the default margin of 0 nothing outside the sheet is ever visible.
  * `fitWhole` (fixed page sizes) lets the zoom-out go as far as the whole sheet plus the desk margin fitting the view (a sheet
  * smaller than the screen is centred), so Fit page and slides can show a whole page; the standard page keeps the cover limit.
+ * `minScaleFloor` (Fit width) lowers the minimum scale to at most that value, so the fit-width view is not undone by the cover limit on the standard page.
  */
-export function clampViewportToSheet(viewport: Viewport, viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH, fitWhole = false): Viewport {
+export function clampViewportToSheet(viewport: Viewport, viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH, fitWhole = false, minScaleFloor?: number): Viewport {
   const sheet = sheetHeight === SHEET_HEIGHT && sheetWidth === SHEET_WIDTH ? SHEET_BOUNDS : sheetBoundsFor(sheetHeight, sheetWidth)
   const cover = getCoverScale(viewportWidth, viewportHeight, sheet)
-  const minScale = fitWhole ? Math.min(cover, getContainScale(viewportWidth, viewportHeight, sheet)) : cover
+  const minScale = Math.min(fitWhole ? Math.min(cover, getContainScale(viewportWidth, viewportHeight, sheet)) : cover, minScaleFloor ?? Infinity)
   const scale = Math.max(minScale, Math.min(MAX_ZOOM, viewport.scale))
   const margin = deskMarginPx / scale
   const bounds = margin > 0
@@ -340,10 +341,10 @@ export type StackSpan = { top: number; height: number }
  * clampViewportToSheet for the vertical scroll layout: the zoom limits are those of one sheet, but the view may travel the
  * whole stack (first sheet top to last sheet bottom, plus the desk margin). With a one-page stack it equals clampViewportToSheet.
  */
-export function clampViewportToStack(viewport: Viewport, viewportWidth: number, viewportHeight: number, stack: StackSpan, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH, fitWhole = false): Viewport {
+export function clampViewportToStack(viewport: Viewport, viewportWidth: number, viewportHeight: number, stack: StackSpan, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH, fitWhole = false, minScaleFloor?: number): Viewport {
   const sheet = sheetHeight === SHEET_HEIGHT && sheetWidth === SHEET_WIDTH ? SHEET_BOUNDS : sheetBoundsFor(sheetHeight, sheetWidth)
   const cover = getCoverScale(viewportWidth, viewportHeight, sheet)
-  const minScale = fitWhole ? Math.min(cover, getContainScale(viewportWidth, viewportHeight, sheet)) : cover
+  const minScale = Math.min(fitWhole ? Math.min(cover, getContainScale(viewportWidth, viewportHeight, sheet)) : cover, minScaleFloor ?? Infinity)
   const scale = Math.max(minScale, Math.min(MAX_ZOOM, viewport.scale))
   const margin = deskMarginPx / scale
   const bounds = { x: sheet.x - margin, y: stack.top - margin, width: sheet.width + margin * 2, height: stack.height + margin * 2 }
@@ -361,8 +362,8 @@ export function rubberBandOverscroll(distance: number, max = RUBBER_BAND_MAX_PX)
  * stretches with growing resistance (rubber band). Zoom is still hard-clamped. Releasing should animate back to
  * `clampViewportToSheet` with the same arguments.
  */
-export function rubberBandViewport(viewport: Viewport, viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH, fitWhole = false): Viewport {
-  const hard = clampViewportToSheet(viewport, viewportWidth, viewportHeight, sheetHeight, deskMarginPx, sheetWidth, fitWhole)
+export function rubberBandViewport(viewport: Viewport, viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH, fitWhole = false, minScaleFloor?: number): Viewport {
+  const hard = clampViewportToSheet(viewport, viewportWidth, viewportHeight, sheetHeight, deskMarginPx, sheetWidth, fitWhole, minScaleFloor)
   const stretch = (wanted: number, limit: number) => {
     const over = wanted - limit
     return over === 0 ? limit : limit + Math.sign(over) * rubberBandOverscroll(Math.abs(over))
@@ -391,8 +392,8 @@ export function getInitialViewport(viewportWidth: number, viewportHeight: number
 }
 
 /** rubberBandViewport for the vertical scroll layout: the same stretch past the limits of clampViewportToStack. */
-export function rubberBandViewportStack(viewport: Viewport, viewportWidth: number, viewportHeight: number, stack: StackSpan, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH, fitWhole = false): Viewport {
-  const hard = clampViewportToStack(viewport, viewportWidth, viewportHeight, stack, sheetHeight, deskMarginPx, sheetWidth, fitWhole)
+export function rubberBandViewportStack(viewport: Viewport, viewportWidth: number, viewportHeight: number, stack: StackSpan, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH, fitWhole = false, minScaleFloor?: number): Viewport {
+  const hard = clampViewportToStack(viewport, viewportWidth, viewportHeight, stack, sheetHeight, deskMarginPx, sheetWidth, fitWhole, minScaleFloor)
   const stretch = (wanted: number, limit: number) => {
     const over = wanted - limit
     return over === 0 ? limit : limit + Math.sign(over) * rubberBandOverscroll(Math.abs(over))

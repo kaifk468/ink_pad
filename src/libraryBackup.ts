@@ -235,6 +235,8 @@ export class BackupCancelled extends Error {
   constructor() { super('The backup was cancelled. Nothing was changed.'); this.name = 'BackupCancelled' }
 }
 
+export const PENDING_CHANGES_REASON = 'Has changes that have not reached Google Drive yet — open it online and back up again'
+
 async function collect(backend: StorageBackend, options: BackupOptions, forZip: boolean): Promise<CollectedBackup> {
   const listing = await backend.list({ complete: true })
   const rawPaths = folderPaths(listing.folders)
@@ -251,7 +253,8 @@ async function collect(backend: StorageBackend, options: BackupOptions, forZip: 
   }
   const documents = scopeIds ? listing.documents.filter((entry) => entry.folderId !== null && entry.folderId !== undefined && scopeIds.has(entry.folderId)) : listing.documents
   const folders = scopeIds ? listing.folders.filter((folder) => scopeIds.has(folder.id)) : listing.folders
-  const unlisted = scopeIds ? [] : listing.unlisted ?? [] // files with no folder known are not part of any one folder
+  // Unreadable / newer-format files in a scoped folder belong to that backup; files with no folder known are in the whole-library backup only.
+  const unlisted = (listing.unlisted ?? []).filter((file) => !scopeIds || (file.folderId != null && scopeIds.has(file.folderId)))
   const paths = new Map<string, string[]>()
   for (const [id, names] of rawPaths) paths.set(id, names.map(backupFolderName).slice(0, MAX_PATH_DEPTH))
   const namer = createEntryNamer()
@@ -280,6 +283,8 @@ async function collect(backend: StorageBackend, options: BackupOptions, forZip: 
     const title = backupTitle(entry.title)
     try {
       if (entry.unlistedFile?.unreadable) throw new Error(entry.unlistedFile.unreadable)
+      // Google Drive: an edit made here that has not reached Drive yet. The backup must not claim to be complete without it.
+      if (!entry.unlistedFile && backend.hasPendingChanges && await backend.hasPendingChanges(entry.id)) throw new Error(PENDING_CHANGES_REASON)
       const text = await withRetry(() => sourceText(backend, entry.id), options.readRetries ?? 2, sleep, 400, options.random)
       const folderNames = entry.folderId ? paths.get(entry.folderId) ?? [] : []
       const file = namer(folderNames, title)

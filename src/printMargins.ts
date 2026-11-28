@@ -25,3 +25,8 @@ export function writePrintMargins(storage: StorageLike | null | undefined, value
 export function printMarginsVisible(on: boolean, size: unknown): boolean {
   return on && printMarginsApply(size)
 }
+
+/** The guide's box (sheet units, from the sheet's top-left corner): inset from the chosen page size, not from a sheet that grew taller or wider. */
+export function printMarginsBox(frame: { width: number; baseHeight: number }): { left: number; top: number; width: number; height: number } {
+  return { left: PRINT_MARGIN_UNITS, top: PRINT_MARGIN_UNITS, width: Math.max(0, frame.width - PRINT_MARGIN_UNITS * 2), height: Math.max(0, frame.baseHeight - PRINT_MARGIN_UNITS * 2) }
+}

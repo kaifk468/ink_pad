@@ -124,6 +124,8 @@ export function createBackupApi(deps: Deps): BackupApi {
     runBackup: (mode, onProgress, isCancelled, folder) => exclusive(async () => {
       // the storage in use when the job starts is the one that is backed up, even if it is switched meanwhile
       const backend = deps.getBackend()
+      // the open diagram is saved first, so edits not yet autosaved are in the backup
+      await deps.flushOpenDiagram?.()
       const options = { starredIds: deps.getStarredIds(), onProgress, isCancelled, sourceLabel, ...(folder ? { folderId: folder.id } : {}) }
       const store = (() => { try { return window.localStorage } catch { return null } })()
       if (mode === 'folder') {

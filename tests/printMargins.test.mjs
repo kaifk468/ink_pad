@@ -34,7 +34,7 @@ test('the switch is remembered per device and survives broken storage', () => {
 })
 
 test('the guide is a CSS child of the sheet layer: not in exports, thumbnails or per-stroke drawing', () => {
-  assert.match(app, /printMarginsVisible\(printMargins, pageSpec\.size\) && <div className="print-margins" style=\{\{ inset: PRINT_MARGIN_UNITS, borderColor: palette\.ink \}\} \/>/)
+  assert.match(app, /printMarginsVisible\(printMargins, pageSpec\.size\) \? <div className="print-margins" style=\{\{ \.\.\.printMarginsBox\(sheetFrame\), borderColor: palette\.ink \}\} \/> : null/)
   assert.match(css, /\.sheet-layer \.print-margins \{[^}]*border: 3px dashed[^}]*pointer-events: none/)
   for (const file of ['sheetExport.ts', 'thumbnail.ts', 'pagePdf.ts']) assert.doesNotMatch(read(file), /printMargins|print-margins/)
   assert.match(app, /view:printMargins', label: 'Print margins'/)

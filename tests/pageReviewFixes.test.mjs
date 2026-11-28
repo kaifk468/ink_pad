@@ -54,7 +54,7 @@ test('App uses one helper for fixed-size viewport clamps', () => {
   // Round 14: the clamps sit behind one helper (clampView) that picks the sheet or the stack variant; the old call sites call it.
   const calls = app.split('\n').filter((line) => /(clampViewportToSheet|rubberBandViewport|clampViewportToStack|rubberBandViewportStack)\(/.test(line) && !/^import/.test(line))
   assert.equal(calls.length, 4, 'only the helper calls the four clamp functions')
-  for (const line of calls) assert.match(line, /fitsWholeSheet\(\)\)/, `every viewport clamp passes the helper: ${line.trim()}`)
+  for (const line of calls) assert.match(line, /fitsWholeSheet\(\)[,)]/, `every viewport clamp passes the helper: ${line.trim()}`)
   assert.equal((app.match(/clampView\(/g) ?? []).length, 7, 'the six old clamp sites and the layout effect go through clampView')
 })
 

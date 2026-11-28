@@ -160,6 +160,7 @@ export function BackupDialog({ mode, api, onClose, folder }: Props) {
             <p className="storage-current">
               Backup from <strong>{backup.createdAt ? new Date(backup.createdAt).toLocaleDateString() : 'an unknown date'}</strong>{backup.source.label ? <> of <strong>{backup.source.label}</strong></> : null}: {plural(backup.diagrams.length, 'diagram')}, {plural(backup.folders.length, 'folder')}.
             </p>
+            {backup.scope && <p className="file-panel-hint">Folder backup: {backup.scope.folder.join(' / ')}</p>}
             <fieldset className="backup-choice" disabled={running}>
               <legend>Restore into</legend>
               <label><input type="radio" name="backup-target" checked={target === 'current'} onChange={() => setTarget('current')} /> <span>{api.storageLabel} (current)</span></label>
