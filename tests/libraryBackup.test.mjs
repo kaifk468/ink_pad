@@ -903,3 +903,113 @@ test('a backup or restore refuses to start while another job runs; the open diag
   assert.equal(result.notes.some((n) => n.reason === 'Open now — close it and restore again'), true)
   assert.equal(source.docs.get(openId).updatedAt, '2026-01-01T00:00:00.000Z', 'the open diagram was not overwritten')
 })
+
+// ---- round 14: back up one folder (#349) -------------------------------------------------------------------------------
+
+function folderLibrary() {
+  const b = fakeBackend('browser')
+  const lld = b.seedFolder('LLD')
+  const pay = b.seedFolder('Payments', lld)
+  const deep = b.seedFolder('Refund rules', pay)
+  const hld = b.seedFolder('HLD')
+  b.seedFolder('Empty sibling', lld)
+  b.ids = {
+    top: b.seed('Scratch'),
+    a: b.seed('Order flow', lld),
+    b: b.seed('Refunds', pay),
+    c: b.seed('Edge cases', deep),
+    d: b.seed('Cache layer', hld),
+  }
+  b.folderIds = { lld, pay, deep, hld }
+  return b
+}
+
+test('folder backup: the folder and its subfolders only, with full paths; siblings and the top level are left out', async () => {
+  const source = folderLibrary()
+  const before = JSON.stringify([...source.docs])
+  const { bytes, report } = await lib.createBackup(source, { ...quick, folderId: source.folderIds.pay, starredIds: [source.ids.c] })
+  assert.equal(report.verified, true)
+  assert.equal(report.diagrams, 2)
+  const backup = await read(bytes)
+  assert.deepEqual(backup.scope, { folder: ['LLD', 'Payments'] })
+  assert.deepEqual(backup.diagrams.map((d) => `${d.path.join('/')}|${d.title}`).sort(), ['LLD/Payments/Refund rules|Edge cases', 'LLD/Payments|Refunds'])
+  assert.deepEqual(backup.folders.map((f) => f.path.join('/')), ['LLD/Payments', 'LLD/Payments/Refund rules'])
+  assert.equal(backup.diagrams.find((d) => d.title === 'Edge cases').starred, true)
+  assert.equal(backup.diagrams.find((d) => d.title === 'Refunds').starred, false)
+  assert.equal(JSON.stringify([...source.docs]), before) // the source is only read
+  assert.equal(source.calls.length, 0)
+  // a whole-library backup has no scope key
+  const whole = await read((await lib.createBackup(source, quick)).bytes)
+  assert.equal(whole.scope, undefined)
+  assert.equal(whole.diagrams.length, 5)
+})
+
+test('folder backup: a missing folder is refused and a folder with nothing in it backs up empty', async () => {
+  const source = folderLibrary()
+  await assert.rejects(() => lib.createBackup(source, { ...quick, folderId: 'nope' }), /no longer in the library/)
+  const empty = [...source.folders.values()].find((f) => f.name === 'Empty sibling')
+  const backup = await read((await lib.createBackup(source, { ...quick, folderId: empty.id })).bytes)
+  assert.equal(backup.diagrams.length, 0)
+  assert.deepEqual(backup.folders.map((f) => f.path.join('/')), ['LLD/Empty sibling'])
+})
+
+test('folder backup restores into an empty library at the same place, and twice with Skip adds nothing', async () => {
+  const source = folderLibrary()
+  const backup = await read((await lib.createBackup(source, { ...quick, folderId: source.folderIds.pay })).bytes)
+  const target = fakeBackend()
+  const first = await lib.restoreBackup(backup, target, { ...quick, conflict: 'skip' })
+  assert.equal(first.created, 2)
+  assert.deepEqual(await library(target), ['LLD/Payments/Refund rules|Edge cases', 'LLD/Payments|Refunds'])
+  const folderCount = target.folders.size
+  const second = await lib.restoreBackup(backup, target, { ...quick, conflict: 'skip' })
+  assert.equal(second.created, 0)
+  assert.equal(second.skipped, 2)
+  assert.equal(target.docs.size, 2)
+  assert.equal(target.folders.size, folderCount)
+})
+
+test('folder backup: a corrupt entry is reported and the rest of the folder still restores', async () => {
+  const source = folderLibrary()
+  const { bytes } = await lib.createBackup(source, { ...quick, folderId: source.folderIds.lld })
+  const entry = openZip(bytes).entries.find((e) => e.name.endsWith('Refunds.inkpad'))
+  const damaged = new Uint8Array(bytes)
+  damaged[entry.offset + 30 + enc.encode(entry.name).length + 5] ^= 0xff
+  const result = await lib.readBackup(damaged)
+  assert.equal(result.ok, true)
+  assert.equal(result.backup.damaged.length, 1)
+  assert.equal(result.backup.diagrams.length, 2)
+  const target = fakeBackend()
+  const restored = await lib.restoreBackup(result.backup, target, quick)
+  assert.equal(restored.created, 2)
+  assert.equal(restored.damaged.length, 1)
+})
+
+test('folder backup: the same file format, an unknown scope shape is ignored, and the name carries the folder', async () => {
+  assert.equal(lib.backupFileName(new Date(2026, 10, 29), 'Payments / v2'), 'InkPad-backup-Payments - v2-2026-11-29.inkpadbackup')
+  assert.equal(lib.backupFileName(new Date(2026, 10, 29)), 'InkPad-backup-2026-11-29.inkpadbackup')
+  const files = [{ name: 'manifest.json', data: enc.encode(JSON.stringify({ format: 'inkpad-backup', version: 1, createdAt: 'x', scope: { folder: 'not a list' }, diagrams: [] })) }]
+  const parsed = await lib.readBackup(writeZip(files))
+  assert.equal(parsed.ok, true)
+  assert.equal(parsed.backup.scope, undefined)
+  // backing up to a device folder honours the scope too
+  const source = folderLibrary()
+  const written = new Map()
+  const writer = { async makeDir() {}, async writeFile(path, text) { written.set(path, text) }, async readText(path) { return written.get(path) ?? null } }
+  const report = await lib.backupToFolder(source, writer, { ...quick, folderId: source.folderIds.hld })
+  assert.equal(report.diagrams, 1)
+  assert.equal(JSON.parse(written.get('manifest.json')).scope.folder[0], 'HLD')
+})
+
+test('folder backup wiring: Library folder actions and the Storage panel open the dialog limited to that folder', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const src = (path) => readFile(new URL(`../src/${path}`, import.meta.url), 'utf8')
+  const [home, panel, dialog, actions, app] = await Promise.all([src('app/HomeScreen.tsx'), src('StoragePanel.tsx'), src('app/BackupDialog.tsx'), src('app/backupActions.ts'), src('App.tsx')])
+  assert.match(home, /props\.onBackupFolder && <button[^>]*onClick=\{\(\) => props\.onBackupFolder\?\.\(\{ id: hereFolder\.id, name: hereFolder\.name \}\)\}>Back up this folder<\/button>/)
+  assert.match(panel, /props\.openFolder && <button[\s\S]{0,200}props\.onOpenBackup\('backup-download', props\.openFolder/)
+  assert.match(dialog, /api\.runBackup\([\s\S]{0,160}cancelRef\.current, folder\)/)
+  assert.match(actions, /folderId: folder\.id/)
+  assert.match(actions, /backupFileName\(new Date\(\), folder\?\.name\)/)
+  assert.match(actions, /if \(!folder\) noteBackup\(report, backend\.kind, store\)[\s\S]{0,500}if \(!folder\) noteBackup/)
+  assert.match(app, /onBackupFolder=\{\(folder\) => \{[^}]*setBackupFolder\(folder\)/)
+  assert.match(app, /openFolder=\{folders\.find/)
+})

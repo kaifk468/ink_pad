@@ -20,8 +20,8 @@ test('Storage panel has a Backup block with the four actions and the last-backup
 
 test('the app renders the dialog and the palette lists both commands', async () => {
   const app = await readAppSource()
-  assert.match(app, /<BackupDialog key=\{backupDialog\}/)
-  assert.match(app, /onOpenBackup=\{\(mode\) => \{ if \(!backupApi\.isBusy\(\)\) setBackupDialog\(mode\) \}\}/)
+  assert.match(app, /<BackupDialog key=\{`\$\{backupDialog\}:/)
+  assert.match(app, /onOpenBackup=\{\(mode, folder\) => \{ if \(!backupApi\.isBusy\(\)\) \{ setBackupFolder\(folder \?\? null\); setBackupDialog\(mode\) \} \}\}/)
   assert.match(app, /id: 'storage:backup', label: 'Back up library'/)
   assert.match(app, /id: 'storage:restore', label: 'Restore from backup'/)
   assert.match(app, /backupApi, lastBackupLine/)

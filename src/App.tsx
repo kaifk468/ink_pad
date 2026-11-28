@@ -856,6 +856,9 @@ function App() {
 
   const [pageOverviewOpen, setPageOverviewOpen] = useState(false)
   const [backupDialog, setBackupDialog] = useState<BackupDialogMode | null>(null)
+  const [backupFolder, setBackupFolder] = useState<{ id: string; name: string } | null>(null) // #349: a one-folder backup
+  const libraryFolderRef = useRef<string | null>(null)
+  const [storageFolderId, setStorageFolderId] = useState<string | null>(null)
   /** Names a page (empty text clears it). Document metadata, not canvas undo history: it is just saved. */
   const renamePage = (index: number, raw: string) => {
     const slot = pagesRef.current[index]
@@ -7225,16 +7228,17 @@ function App() {
         profile={driveProfile}
         saveStatus={saveStatus}
         notice={fileNotice}
-        onClose={() => setStoragePanelOpen(false)}
+        onClose={() => { setStoragePanelOpen(false); setStorageFolderId(null) }}
         onChooseDeviceFolder={() => void chooseDeviceFolder()}
         onReconnect={() => void reconnectDeviceFolder()}
         onConnectDrive={() => void connectDrive()}
         onUseBrowserStorage={() => void useBrowserStorage()}
         onCopyBrowserHere={() => void copyBrowserToDevice()}
         lastBackupLine={lastBackupLine}
-        onOpenBackup={(mode) => { if (!backupApi.isBusy()) setBackupDialog(mode) }}
+        openFolder={folders.find((folder) => folder.id === storageFolderId) ?? null}
+        onOpenBackup={(mode, folder) => { if (!backupApi.isBusy()) { setBackupFolder(folder ?? null); setBackupDialog(mode) } }}
       />}
-      {backupDialog && <BackupDialog key={backupDialog} mode={backupDialog} api={backupApi} onClose={() => setBackupDialog(null)} />}
+      {backupDialog && <BackupDialog key={`${backupDialog}:${backupFolder?.id ?? ''}`} mode={backupDialog} api={backupApi} folder={backupFolder ?? undefined} onClose={() => { setBackupDialog(null); setBackupFolder(null) }} />}
       {libraryOpen && <HomeScreen
         loadForSearch={loadForSearch}
         library={library}
@@ -7263,11 +7267,13 @@ function App() {
         onMakeCopy={(id) => copyStoredDiagram(id)}
         onDeleteFolder={(id, confirmed) => deleteFolder(id, confirmed)}
         onFolderDeleteScheduled={(id) => releaseFolderTarget(id)}
+        onBackupFolder={(folder) => { if (!backupApi.isBusy()) { setBackupFolder(folder); setBackupDialog('backup-download') } }}
+        onOpenFolderChange={(id) => { libraryFolderRef.current = id }}
         onMoveDiagram={(docId, folderId) => moveDiagram(docId, folderId)}
         canMoveFolders={storage.kind !== 'device'}
         onMoveFolder={(id, parentId) => moveFolder(id, parentId)}
         onDeleteDiagram={(id) => deleteStoredDiagram(id)}
-        onChangeStorage={() => { setLibraryOpen(false); setStoragePanelOpen(true) }}
+        onChangeStorage={() => { setStorageFolderId(libraryFolderRef.current); setLibraryOpen(false); setStoragePanelOpen(true) }}
         desktop={inputMode === 'desktop'}
       />}
       {inputMode === 'desktop' && <ChromeTooltip />}

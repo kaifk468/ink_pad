@@ -5,6 +5,8 @@ import { createBrowserBackend, type StorageBackend } from '../storageBackend'
 
 /** Where a restore writes: the storage in use, or this browser's own storage. */
 export type RestoreTarget = 'current' | 'browser'
+/** The folder a one-folder backup is limited to. */
+export type BackupFolderScope = { id: string; name: string }
 export type BackupJobResult = BackupReport & { fileName: string; savedTo: 'download' | 'folder'; folderName?: string }
 
 /** What the Backup dialog needs. Built in useDocuments so the dialog never touches storage directly. */
@@ -16,7 +18,8 @@ export type BackupApi = {
   /** The device folder or Google sign-in needs a tap before it can be used; restoring into it waits. */
   locked: boolean
   folderSupported: boolean
-  runBackup(mode: 'download' | 'folder', onProgress: (done: number, total: number) => void, isCancelled: () => boolean): Promise<BackupJobResult | null>
+  /** `folder` limits the backup to that folder and its subfolders (round 14); omitted = the whole library. */
+  runBackup(mode: 'download' | 'folder', onProgress: (done: number, total: number) => void, isCancelled: () => boolean, folder?: BackupFolderScope): Promise<BackupJobResult | null>
   readFile(file: File): Promise<ReadBackupResult>
   /** null when the person closed the folder picker. */
   readFolder(): Promise<ReadBackupResult | null>
@@ -118,10 +121,10 @@ export function createBackupApi(deps: Deps): BackupApi {
     locked: deps.locked,
     folderSupported: deps.folderSupported,
 
-    runBackup: (mode, onProgress, isCancelled) => exclusive(async () => {
+    runBackup: (mode, onProgress, isCancelled, folder) => exclusive(async () => {
       // the storage in use when the job starts is the one that is backed up, even if it is switched meanwhile
       const backend = deps.getBackend()
-      const options = { starredIds: deps.getStarredIds(), onProgress, isCancelled, sourceLabel }
+      const options = { starredIds: deps.getStarredIds(), onProgress, isCancelled, sourceLabel, ...(folder ? { folderId: folder.id } : {}) }
       const store = (() => { try { return window.localStorage } catch { return null } })()
       if (mode === 'folder') {
         const parent = await pickDirectory('readwrite')
@@ -131,13 +134,13 @@ export function createBackupApi(deps: Deps): BackupApi {
         const folderName = uniqueBackupFolderName(new Date(), taken)
         const root = await parent.getDirectoryHandle(folderName, { create: true })
         const report = await backupToFolder(backend, directoryWriter(root), options)
-        noteBackup(report, backend.kind, store)
+        if (!folder) noteBackup(report, backend.kind, store) // a one-folder backup never counts as "Last backup" of the library
         return { ...report, fileName: folderName, savedTo: 'folder', folderName: `${parent.name}/${folderName}` }
       }
       const { bytes, report } = await createBackup(backend, options)
-      const fileName = backupFileName()
+      const fileName = backupFileName(new Date(), folder?.name)
       downloadBlob(new Blob([bytes as BlobPart], { type: 'application/zip' }), fileName)
-      noteBackup(report, backend.kind, store)
+      if (!folder) noteBackup(report, backend.kind, store)
       return { ...report, fileName, savedTo: 'download' }
     }),
 

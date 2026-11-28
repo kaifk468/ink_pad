@@ -38,6 +38,8 @@ export type BackupManifest = {
   folders: BackupFolderRecord[]
   diagrams: BackupDiagramRecord[]
   failed: BackupIssue[]
+  /** Round 14, additive: present only on a one-folder backup. `folder` is that folder's FULL path (see BackupOptions.folderId). Older readers ignore it. */
+  scope?: { folder: string[] }
 }
 export type BackupReport = {
   folders: number
@@ -52,10 +54,11 @@ const defaultYield = () => new Promise<void>((resolve) => { setTimeout(resolve, 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms) })
 const errorMessage = (error: unknown, fallback = 'Unknown error') => (error instanceof Error && error.message ? error.message : fallback)
 
-/** `InkPad-backup-2026-11-28.inkpadbackup` (local date). */
-export function backupFileName(date: Date = new Date()): string {
+/** `InkPad-backup-2026-11-28.inkpadbackup` (local date); a one-folder backup is `InkPad-backup-<folder>-2026-11-28.inkpadbackup`. */
+export function backupFileName(date: Date = new Date(), folderName?: string): string {
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `InkPad-backup-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}${BACKUP_EXTENSION}`
+  const part = folderName ? `-${sanitizeName(folderName, 'Folder').slice(0, 60).replace(/\.+$/, '').trim() || 'Folder'}` : ''
+  return `InkPad-backup${part}-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}${BACKUP_EXTENSION}`
 }
 
 // ---- last backup reminder -----------------------------------------------------------------------------------------------
@@ -173,6 +176,12 @@ export type BackupOptions = {
   now?: Date
   /** Stop early (the dialog's Cancel). Nothing is written. */
   isCancelled?: () => boolean
+  /**
+   * Back up only this folder and the folders below it (and the diagrams in them). Diagrams and folders keep their FULL path from the
+   * top of the library (not a path relative to this folder): restoring then recreates the tree in the same place, and two backups of
+   * different folders merge into one library without clashes. The manifest records `scope: { folder: [...] }`.
+   */
+  folderId?: string
 }
 
 type CollectedBackup = {
@@ -227,8 +236,22 @@ export class BackupCancelled extends Error {
 }
 
 async function collect(backend: StorageBackend, options: BackupOptions, forZip: boolean): Promise<CollectedBackup> {
-  const { documents, folders, unlisted = [] } = await backend.list({ complete: true })
-  const rawPaths = folderPaths(folders)
+  const listing = await backend.list({ complete: true })
+  const rawPaths = folderPaths(listing.folders)
+  let scopeIds: Set<string> | null = null
+  if (options.folderId !== undefined) {
+    const root = listing.folders.find((folder) => folder.id === options.folderId)
+    if (!root) throw new Error('That folder is no longer in the library, so there is nothing to back up. No backup file was written.')
+    scopeIds = new Set([root.id])
+    // grow by parent links until nothing new joins (cycles cannot loop: a folder is added once)
+    for (let grew = true; grew;) {
+      grew = false
+      for (const folder of listing.folders) if (folder.parentId && scopeIds.has(folder.parentId) && !scopeIds.has(folder.id)) { scopeIds.add(folder.id); grew = true }
+    }
+  }
+  const documents = scopeIds ? listing.documents.filter((entry) => entry.folderId !== null && entry.folderId !== undefined && scopeIds.has(entry.folderId)) : listing.documents
+  const folders = scopeIds ? listing.folders.filter((folder) => scopeIds.has(folder.id)) : listing.folders
+  const unlisted = scopeIds ? [] : listing.unlisted ?? [] // files with no folder known are not part of any one folder
   const paths = new Map<string, string[]>()
   for (const [id, names] of rawPaths) paths.set(id, names.map(backupFolderName).slice(0, MAX_PATH_DEPTH))
   const namer = createEntryNamer()
@@ -297,6 +320,7 @@ async function collect(backend: StorageBackend, options: BackupOptions, forZip: 
     folders: folderRecords,
     diagrams: records,
     failed,
+    ...(scopeIds && options.folderId ? { scope: { folder: paths.get(options.folderId) ?? [] } } : {}),
   }
   return { manifest, files, report: { folders: folderRecords.length, diagrams: records.length, failed, keptAsIs, verified: false } }
 }
@@ -400,6 +424,8 @@ export type BackupModel = {
   damaged: BackupIssue[]
   /** Diagrams the original backup could not read when it was made. */
   failedAtBackup: BackupIssue[]
+  /** Set when this is a one-folder backup (its full path); restore works the same either way. */
+  scope?: { folder: string[] }
 }
 export type ReadBackupResult = { ok: true; backup: BackupModel } | { ok: false; error: string }
 
@@ -463,7 +489,8 @@ async function modelFromManifest(raw: unknown, readEntry: (file: string) => Prom
     ? raw.failed.filter(isRecord).map((entry) => ({ title: String(entry.title ?? ''), reason: String(entry.reason ?? '') }))
     : []
   const source = isRecord(raw.source) ? { kind: String(raw.source.kind ?? ''), label: String(raw.source.label ?? '') } : { kind: '', label: '' }
-  return { ok: true, backup: { version, createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '', source, folders, diagrams, damaged, failedAtBackup } }
+  const scopeFolder = isRecord(raw.scope) ? cleanPath(raw.scope.folder) : null
+  return { ok: true, backup: { version, createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '', source, folders, diagrams, damaged, failedAtBackup, ...(scopeFolder && scopeFolder.length > 0 ? { scope: { folder: scopeFolder } } : {}) } }
 }
 
 /** Validates a `.inkpadbackup` (zip) and returns its content, or a clear error. Unknown manifest keys are ignored. */

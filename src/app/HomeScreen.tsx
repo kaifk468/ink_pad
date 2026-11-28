@@ -46,6 +46,10 @@ type HomeScreenProps = {
   onDeleteFolder: (id: string, confirmedDiagramIds: string[]) => Promise<boolean> | void
   /** Called when a folder delete is scheduled, so new saves stop landing in that folder. */
   onFolderDeleteScheduled?: (id: string) => void
+  /** "Back up this folder" in the folder actions (round 14): opens the backup dialog limited to that folder and its subfolders. */
+  onBackupFolder?: (folder: { id: string; name: string }) => void
+  /** Tells the app which folder is open here (null = all diagrams), so the Storage panel can offer the same backup. */
+  onOpenFolderChange?: (id: string | null) => void
   onMoveDiagram: (docId: string, folderId: string | null) => Promise<boolean> | void
   /** False on device-folder storage: moving a directory is not reliable there, so "Move to…" is replaced by a hint. */
   canMoveFolders?: boolean
@@ -212,6 +216,8 @@ export function HomeScreen(props: HomeScreenProps) {
   // If the chosen folder disappears (deleted), fall back to all diagrams.
   const here = view === 'all' && selected && folders.some((folder) => folder.id === selected) ? selected : null
   const hereFolder = here ? folders.find((folder) => folder.id === here) : undefined
+  const reportFolder = props.onOpenFolderChange
+  useEffect(() => { reportFolder?.(here) }, [here]) // eslint-disable-line react-hooks/exhaustive-deps
   const starredSet = props.starredIds
   const starredCount = useMemo(() => library.filter((entry) => starredSet.has(entry.id)).length, [library, starredSet])
   const titleShown = useMemo(() => sortLibrary(searchLibrary(library, folders, { query, folderId: here, onlyIds: view === 'starred' ? starredSet : undefined }), sort), [library, folders, query, here, view, starredSet, sort])
@@ -536,6 +542,7 @@ export function HomeScreen(props: HomeScreenProps) {
             {foldersMovable
               ? <button type="button" onClick={() => setMovingFolderId(hereFolder.id)}>Move to…</button>
               : props.canMoveFolders === false && <span className="home-folder-hint" title="Moving a folder is not offered for a device folder">To move a folder, use your file manager.</span>}
+            {props.onBackupFolder && <button type="button" onClick={() => props.onBackupFolder?.({ id: hereFolder.id, name: hereFolder.name })}>Back up this folder</button>}
             <button type="button" onClick={() => setConfirmFolderId(hereFolder.id)}>Delete folder</button>
           </span>}
           <button type="button" className={`home-select-toggle${selectMode ? ' selected' : ''}`} title="Select several diagrams" aria-pressed={selectMode} onClick={() => { if (selectMode) exitSelect(); else setSelectMode(true) }}>{selectMode ? 'Done' : 'Select'}</button>

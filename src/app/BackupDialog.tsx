@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { BackupModel, ConflictRule, ReadBackupResult, RestorePlan, RestoreReport } from '../libraryBackup'
 import { BACKUP_EXTENSION } from '../libraryBackup'
-import type { BackupApi, BackupJobResult, RestoreTarget } from './backupActions'
+import type { BackupApi, BackupFolderScope, BackupJobResult, RestoreTarget } from './backupActions'
 
 export type BackupDialogMode = 'backup-download' | 'backup-folder' | 'restore-file' | 'restore-folder'
 
-type Props = { mode: BackupDialogMode; api: BackupApi; onClose: () => void }
+type Props = { mode: BackupDialogMode; api: BackupApi; onClose: () => void; /** Back up only this folder and its subfolders (round 14). */ folder?: BackupFolderScope }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const message = (error: unknown) => (error instanceof Error && error.message ? error.message : 'Something went wrong.')
@@ -25,7 +25,7 @@ function IssueList({ title, items }: { title: string; items: Array<{ title: stri
  * One dialog for the four Backup jobs. A job starts only from a button inside it (a fresh tap, which file and folder pickers need),
  * its buttons are disabled while it runs, and a job that is running cannot be started a second time.
  */
-export function BackupDialog({ mode, api, onClose }: Props) {
+export function BackupDialog({ mode, api, onClose, folder }: Props) {
   const isBackup = mode === 'backup-download' || mode === 'backup-folder'
   const [step, setStep] = useState<'start' | 'running' | 'preview' | 'done' | 'error'>('start')
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null)
@@ -71,7 +71,7 @@ export function BackupDialog({ mode, api, onClose }: Props) {
   const startBackup = () => void begin(async () => {
     setStep('running')
     setProgress(null)
-    const result = await api.runBackup(mode === 'backup-folder' ? 'folder' : 'download', onProgress, () => cancelRef.current).catch((failure: unknown) => {
+    const result = await api.runBackup(mode === 'backup-folder' ? 'folder' : 'download', onProgress, () => cancelRef.current, folder).catch((failure: unknown) => {
       if (failure instanceof Error && failure.name === 'BackupCancelled') return null
       throw failure
     })
@@ -107,7 +107,7 @@ export function BackupDialog({ mode, api, onClose }: Props) {
   const running = step === 'running'
   const targetLabel = target === 'browser' ? 'This browser' : api.storageLabel
   const targetBlocked = target === 'current' && api.locked
-  const title = isBackup ? (mode === 'backup-folder' ? 'Back up to a folder' : 'Back up library') : 'Restore from backup'
+  const title = isBackup ? (folder ? 'Back up this folder' : mode === 'backup-folder' ? 'Back up to a folder' : 'Back up library') : 'Restore from backup'
 
   return (
     <div className="file-panel-backdrop export-dialog-backdrop" onPointerDown={(event) => { if (event.target === event.currentTarget && !running) onClose() }}>
@@ -119,7 +119,7 @@ export function BackupDialog({ mode, api, onClose }: Props) {
 
         {step === 'start' && isBackup && (
           <>
-            <p className="storage-current">Saving every folder and diagram from <strong>{api.storageLabel}</strong>.</p>
+            <p className="storage-current">{folder ? <>Saving the folder <strong>{folder.name}</strong>, its subfolders and their diagrams from <strong>{api.storageLabel}</strong>.</> : <>Saving every folder and diagram from <strong>{api.storageLabel}</strong>.</>}</p>
             <p className="file-panel-hint">{mode === 'backup-folder'
               ? 'You pick a folder; InkPad adds a new InkPad-backup folder inside it with every diagram as a .inkpad file. Nothing already there is changed.'
               : `One ${BACKUP_EXTENSION} file is downloaded (a plain zip you can open by renaming it to .zip). Your diagrams are only read, never changed.`}</p>
@@ -195,7 +195,8 @@ export function BackupDialog({ mode, api, onClose }: Props) {
               {backupResult.savedTo === 'folder' ? <> to <strong>{backupResult.folderName}</strong></> : <> as <strong>{backupResult.fileName}</strong></>}.
             </p>
             <p className="file-panel-hint">{backupResult.verified ? 'The saved copy was read back and checked.' : 'The folder could not be read back for a check, so open it once to be sure.'}{backupResult.savedTo === 'download' ? ' Keep the file somewhere safe, away from this device if you can.' : ''}</p>
-            {backupResult.failed.length > 0 && <p className="file-panel-notice" role="alert">This backup is missing diagrams, so “Last backup” was not updated. Fix the problem and back up again.</p>}
+            {backupResult.failed.length > 0 && <p className="file-panel-notice" role="alert">{folder ? 'This backup is missing diagrams. Fix the problem and back up again.' : 'This backup is missing diagrams, so “Last backup” was not updated. Fix the problem and back up again.'}</p>}
+            {folder && <p className="file-panel-hint">A folder backup does not change “Last backup” (that is for the whole library). Restoring it puts the folder back at the same place.</p>}
             <IssueList title={`${plural(backupResult.failed.length, 'diagram')} could not be read and are not in the backup`} items={backupResult.failed} />
             <IssueList title="Kept as they are (this InkPad cannot fully read them)" items={backupResult.keptAsIs} />
             <div className="file-panel-actions"><button type="button" className="file-panel-primary" onClick={onClose}>Done</button></div>
