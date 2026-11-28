@@ -346,7 +346,7 @@ test('wiring: width, dash, arrowheads, layer and arrange are desktop only and ea
   assert.match(app, /case 'layer': return moveSelectionLayer\(command\.move\)/)
   assert.match(app, /case 'bringToFront': moveSelectionLayer\('front'\)/)
   assert.match(app, /case 'sendToBack': moveSelectionLayer\('back'\)/)
-  assert.match(app, /clampMenuPosition\(contextMenu\.x, contextMenu\.y, CONTEXT_MENU_WIDTH, contextMenuHeight\(entries\),/)
+  assert.match(app, /clampMenuPosition\(contextMenu\.x, contextMenu\.y, CONTEXT_MENU_WIDTH, contextMenuSplitHeight\(split, moreExpanded\),/)
 })
 
 test('wiring: new shapes, lines and arrows from the desktop shape tools take the default line style', () => {

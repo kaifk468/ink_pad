@@ -100,7 +100,7 @@ test('wiring: copy as PNG, selection export, toasts, font embedding, transparent
   assert.match(app, /if \(inputModeRef\.current !== 'desktop'\) return\s+if \(toastTimerRef/)
   assert.match(app, /new Item\(\{ 'image\/png': blobPromise \}\)/)
   assert.match(app, /loadExcalifontCss\(\)/)
-  assert.match(app, /clampMenuPosition\(contextMenu\.x, contextMenu\.y, CONTEXT_MENU_WIDTH, contextMenuHeight\(entries\)/)
+  assert.match(app, /clampMenuPosition\(contextMenu\.x, contextMenu\.y, CONTEXT_MENU_WIDTH, contextMenuSplitHeight\(split, moreExpanded\)/)
   const panel = await readFile(new URL('../src/FilePanel.tsx', import.meta.url), 'utf8')
   assert.match(panel, /Transparent background/)
   const font = await readFile(new URL('../src/fontEmbed.ts', import.meta.url), 'utf8')

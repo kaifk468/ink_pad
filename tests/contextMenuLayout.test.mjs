@@ -117,3 +117,46 @@ test('menu: inline max-height from the clamp numbers, ArrowLeft/Right between ch
   assert.doesNotMatch(panels.match(/\.canvas-context-menu \{[^}]*\}/)[0], /rgba\(0, 0, 0/)
   assert.match(panels.match(/\.canvas-context-menu \{[^}]*\}/)[0], /color-mix\(in srgb, var\(--ip-text\) 14%, transparent\)/)
 })
+
+const sorted = (list) => list.map((e) => e.action).sort()
+
+test('a long menu keeps the common actions visible and puts the rest under More; every action stays reachable', () => {
+  const all = input.contextMenuEntries(busy)
+  assert.ok(all.length > input.CONTEXT_MENU_MORE_THRESHOLD)
+  const split = input.splitContextMenuEntries(all)
+  assert.equal(split.hasMore, true)
+  assert.deepEqual(sorted([...split.primary, ...split.secondary]), sorted(all))
+  for (const action of ['cut', 'copy', 'paste', 'duplicate', 'delete', 'selectAll', 'group']) assert.ok(split.primary.some((e) => e.action === action), action)
+  for (const action of ['copyStyle', 'exportPng', 'zoomSelection', 'flipHorizontal', 'movePage:1']) assert.ok(split.secondary.some((e) => e.action === action), action)
+  assert.ok(split.primary.length <= input.CONTEXT_MENU_MORE_THRESHOLD + 4)
+})
+
+test('a short menu is not split', () => {
+  const few = input.contextMenuEntries(busy).slice(0, input.CONTEXT_MENU_MORE_THRESHOLD)
+  const split = input.splitContextMenuEntries(few)
+  assert.equal(split.hasMore, false)
+  assert.deepEqual(split.primary, few)
+  assert.equal(split.secondary.length, 0)
+})
+
+test('empty-canvas menu: common actions first, the rest under More', () => {
+  const split = input.splitContextMenuEntries(input.contextMenuEntries({ hasSelection: false, clipboardHasItems: false, pageHasItems: false, canEditText: false, lockedTarget: false, anyLocked: false }))
+  assert.equal(split.hasMore, true)
+  assert.ok(split.primary.some((e) => e.action === 'paste'))
+  assert.ok(split.secondary.some((e) => e.action === 'copyPng'))
+})
+
+test('collapsed menu is shorter than the expanded one by the hidden rows', () => {
+  const split = input.splitContextMenuEntries(input.contextMenuEntries(busy))
+  assert.ok(input.contextMenuSplitHeight(split, false) < input.contextMenuSplitHeight(split, true))
+  const short = input.splitContextMenuEntries(input.contextMenuEntries(busy).slice(0, 4))
+  assert.equal(input.contextMenuSplitHeight(short, true), input.contextMenuHeight(short.primary))
+})
+
+test('More row is a keyboard-reachable menu item with aria-expanded, and its chevron animates by transform only', async () => {
+  const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
+  assert.match(app, /className="canvas-context-more" aria-expanded=\{moreExpanded\}/)
+  assert.match(app, /action === 'moreActions'/)
+  assert.match(panels, /canvas-context-more-chevron \{[^}]*transition: transform/)
+  assert.match(panels, /canvas-context-more-chevron \{ transition: none; \}/)
+})
