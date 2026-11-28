@@ -9,8 +9,10 @@ import { allSelected, deleteConfirmText, effectiveSelection, idsToMove, movedMes
 import type { PageTemplate } from '../pageTemplates'
 import { BOARD_STYLES, boardFieldsFor } from '../boardStyle'
 import { CANVAS_TYPES } from '../canvasTypes'
-import { loadNewDiagramChoice, newDiagramOptionsFor, saveNewDiagramChoice, type NewDiagramChoice, type NewDiagramOptions } from '../newDiagramChoice'
+import { choiceWithPage, loadNewDiagramChoice, newDiagramOptionsFor, saveNewDiagramChoice, type NewDiagramChoice, type NewDiagramOptions } from '../newDiagramChoice'
 import { BoardStylePreview, ChalkShadeSwatches, CanvasPreview, PickerTile } from './BoardPreviews'
+import { PageSizePicker } from './PageSizePicker'
+import { SHEET_HEIGHT, SHEET_WIDTH } from '../viewport'
 import { createSearchTextIndex, matchContent } from '../librarySearchText'
 
 type HomeScreenProps = {
@@ -425,6 +427,8 @@ export function HomeScreen(props: HomeScreenProps) {
                     <button key={String(dark)} type="button" aria-pressed={newChoice.dark === dark} className={newChoice.dark === dark ? 'selected' : ''} onClick={() => setNewChoice({ ...newChoice, dark })}>{dark ? 'Dark' : 'Light'}</button>
                   ))}
                 </div>}
+              <p className="home-new-heading">Page size</p>
+              <PageSizePicker variant="home" touch={!props.desktop} choice={newChoice.page ?? {}} shown={{ width: SHEET_WIDTH, height: SHEET_HEIGHT }} onChange={(page) => setNewChoice(choiceWithPage(newChoice, page))} />
               <p className="home-new-heading">Canvas (tap one to create)</p>
               <div className="bp-tiles home-new-canvases">
                 {CANVAS_TYPES.map((type) => (

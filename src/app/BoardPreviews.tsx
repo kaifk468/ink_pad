@@ -4,11 +4,12 @@ import { canvasPreviewMarks } from '../boardPicker'
 import type { CanvasType } from '../canvasTypes'
 
 /** One picker tile: a small drawing over a label. Shared by the Desktop sheet and the Tablet menu (styles: .bp-* in styles.css). */
-export function PickerTile(props: { label: string; title?: string; selected: boolean; onClick: () => void; children: ReactNode }) {
+export function PickerTile(props: { label: string; /** Second, smaller line (the page size tiles show the dimensions). */ sub?: string; title?: string; selected: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button className={`bp-tile${props.selected ? ' selected' : ''}`} type="button" aria-pressed={props.selected} title={props.title ?? props.label} onClick={props.onClick}>
       {props.children}
       <span className="bp-tile-label">{props.label}</span>
+      {props.sub && <span className="bp-tile-sub">{props.sub}</span>}
     </button>
   )
 }

@@ -7,12 +7,16 @@ import { BOARD_CANVAS_KEYWORDS, BOARD_LANES_KEYWORDS, BOARD_MARKS_KEYWORDS, BOAR
 import { BoardStylePreview, ChalkShadeSwatches, CanvasPreview, PickerTile } from './BoardPreviews'
 import { LaneControls, MarksControl } from './LaneControls'
 import { filterMenuEntries, firstActionableEntry, type MenuSearchEntry } from './menuSearch'
+import { MenuSection } from './MenuSection'
+import { PageSizePicker, pagePickerProps } from './PageSizePicker'
+import { boardSummary, collapsibleSectionOf, isMenuSectionOpen, type MenuSections } from './menuSections'
+import { PAGE_PICKER_KEYWORDS, pageSummary } from '../pagePicker'
 import type { TopLeftBarProps } from './TopLeftBar'
 
 const SPACINGS: Array<{ value: PageSpacing; label: string }> = [{ value: 'narrow', label: 'Narrow' }, { value: 'standard', label: 'Standard' }, { value: 'wide', label: 'Wide' }]
 const COLOURS: Array<{ value: PageBackground; label: string }> = [{ value: 'white', label: 'White' }, { value: 'warm', label: 'Warm' }, { value: 'blue', label: 'Blue' }, { value: 'yellow', label: 'Yellow' }, { value: 'green', label: 'Green' }]
 
-type SectionName = 'Diagram' | 'Board' | 'Preferences' | 'Help' | 'Developer' | 'Footer'
+type SectionName = 'Diagram' | 'Board' | 'Page' | 'Preferences' | 'Help' | 'Developer' | 'Footer'
 type Row = MenuSearchEntry & {
   section: SectionName
   desc?: string
@@ -24,13 +28,13 @@ type Row = MenuSearchEntry & {
   danger?: boolean
   run?: () => void
 }
-const SECTIONS: SectionName[] = ['Diagram', 'Board', 'Preferences', 'Help', 'Developer']
+const SECTIONS: SectionName[] = ['Diagram', 'Board', 'Page', 'Preferences', 'Help', 'Developer']
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 const PALETTE_KEY = isMac ? '⌘ K' : 'Ctrl K'
 
 /** The Desktop navigation sheet: a left panel with a pinned header and search, scrolling sections, and Clear canvas alone at the bottom. */
-export function DesktopMenuSheet(props: TopLeftBarProps & { onClose: (restoreFocus: boolean) => void }) {
+export function DesktopMenuSheet(props: TopLeftBarProps & { sections: MenuSections; onClose: (restoreFocus: boolean) => void }) {
   const [query, setQuery] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
   const queryRef = useRef(query)
@@ -67,6 +71,7 @@ export function DesktopMenuSheet(props: TopLeftBarProps & { onClose: (restoreFoc
     ...(picker.canvas !== 'blank' ? [{ id: 'board-marks', section: 'Board' as const, label: 'Marks', keywords: BOARD_MARKS_KEYWORDS, actionable: false, icon: null }] : []),
     ...(picker.showSpacing ? [{ id: 'page-spacing', section: 'Board' as const, label: 'Line and dot spacing', keywords: 'narrow standard wide gap board grid lines dots', actionable: false, icon: null }] : []),
     { id: 'page-colour', section: 'Board', label: 'Sheet colour', keywords: 'background color paper white warm blue yellow green board', actionable: false, icon: null },
+    { id: 'page-size', section: 'Page', label: 'Page size', keywords: PAGE_PICKER_KEYWORDS, actionable: false, icon: null },
     { id: 'desktop', section: 'Preferences', label: 'Desktop mode', desc: 'A mouse draws and edits. The pen and touch stay as they are', keywords: 'mouse tablet input pen touch', actionable: true, checked: true, icon: <><rect x="3" y="4" width="18" height="12" rx="1.5" /><path d="M8 20h8M12 16v4" /></>, run: () => { props.onInputMode('tablet'); onClose(false) } },
     { id: 'sketchy', section: 'Preferences', label: 'Hand-drawn style', desc: 'Shapes, lines and arrows look sketched. Saved with this diagram', keywords: 'sketch rough excalidraw', actionable: true, checked: props.sketchy, icon: <path d="M4 18c3-1 4-9 8-12 3 3 5 8 8 11M5 20c5 1 9 1 14 0" />, run: props.onSketchy },
     { id: 'snap', section: 'Preferences', label: 'Snap and guides', desc: 'Boxes snap to the edges and centres of nearby boxes while you drag', keywords: 'align magnet guide', actionable: true, checked: props.snapping, icon: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /><path d="M12 3v18M3 12h18" strokeDasharray="2 2" /></>, run: () => props.onSnapping(!props.snapping) },
@@ -83,10 +88,15 @@ export function DesktopMenuSheet(props: TopLeftBarProps & { onClose: (restoreFoc
   ]
 
   const visible = filterMenuEntries(rows, query)
+  const searching = query.trim() !== ''
   const onSearchKey = (event: ReactKeyboardEvent) => {
     if (event.key !== 'Enter') return
     event.preventDefault()
-    firstActionableEntry(rows, query)?.run?.()
+    const first = firstActionableEntry(rows, query)
+    // Choosing a row that lives in a folded section opens that section (it stays open afterwards).
+    const folded = first ? collapsibleSectionOf(first.section) : null
+    if (folded) props.sections.open(folded)
+    first?.run?.()
   }
 
   const renderRow = (row: Row) => {
@@ -122,9 +132,10 @@ export function DesktopMenuSheet(props: TopLeftBarProps & { onClose: (restoreFoc
         {SECTIONS.map((name) => {
           const list = visible.filter((row) => row.section === name)
           if (list.length === 0) return null
-          return (
-            <section key={name} className="ms-section" aria-label={name} data-section={name.toLowerCase()}>
-              <h2 className="ms-title">{name}</h2>
+          const foldId = collapsibleSectionOf(name)
+          const summary = foldId === 'board' ? boardSummary(picker) : foldId === 'page' ? pageSummary(props.pageSpec) : undefined
+          const body = (
+            <>
               {list.map((row) => {
                 if (row.id === 'board-style') return (
                   <div key={row.id} className="ms-setting"><span className="ms-setting-label">Style</span>
@@ -170,10 +181,15 @@ export function DesktopMenuSheet(props: TopLeftBarProps & { onClose: (restoreFoc
                       {COLOURS.map(({ value, label }) => <button key={value} className={`ms-color${props.pageBackground === value ? ' selected' : ''}`} type="button" title={label} aria-label={`${label} sheet`} aria-pressed={props.pageBackground === value} style={{ backgroundColor: PAGE_BACKGROUND_COLORS[value] }} onClick={() => props.onPageBackground(value)} />)}
                     </div>}</div>
                 )
+                if (row.id === 'page-size') return <PageSizePicker key={row.id} variant="ms" touch={false} {...pagePickerProps(props)} />
                 return renderRow(row)
               })}
-            </section>
+            </>
           )
+          // Board, Page and Preferences fold; while the search is looking for something every matching section is open.
+          return foldId
+            ? <MenuSection key={name} id={foldId} variant="ms" title={name} summary={summary} open={isMenuSectionOpen(props.sections.state, foldId, searching)} onToggle={() => props.sections.toggle(foldId)}>{body}</MenuSection>
+            : <section key={name} className="ms-section" aria-label={name} data-section={name.toLowerCase()}><h2 className="ms-title">{name}</h2>{body}</section>
         })}
         {visible.length === 0 && <p className="ms-empty" role="status">No menu items match “{query.trim()}”.</p>}
       </div>

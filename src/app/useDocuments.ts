@@ -459,7 +459,7 @@ export function useDocuments(host: DocumentHost) {
 
   const blankDocument = (template?: DocumentPageTemplate, options?: NewDiagramOptions) => {
     const page = hostRef.current.getPage()
-    if (options) return createDocument({ template: options.template, background: page.background, spacing: page.spacing, canvas: options.canvas, board: options.board, sketchy: options.sketchy, items: [] })
+    if (options) return createDocument({ template: options.template, background: page.background, spacing: page.spacing, canvas: options.canvas, board: options.board, sketchy: options.sketchy, size: options.size, orient: options.orient, width: options.width, height: options.height, items: [] })
     return createDocument({ template: template ?? page.template, background: page.background, spacing: page.spacing, ...(template === undefined ? { canvas: page.canvas, ...(effectiveCanvasType(page.template, page.canvas) === 'lanes' ? { lanes: laneSetupOnly(page.lanes) } : {}) } : {}), items: [] })
   }
 

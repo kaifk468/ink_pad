@@ -8,10 +8,10 @@ const css = await read('styles.css')
 const app = await read('App.tsx')
 const panel = bar.slice(bar.indexOf('{menuOpen && <div className="menu-panel"'), bar.indexOf('{props.diagnostics.enabled && <>'))
 
-test('the menu has labelled groups in order: File, Board, Canvas, then Clear canvas apart', () => {
+test('the menu has labelled groups in order: File, Board, Page, Preferences, then Clear canvas apart', () => {
   const at = (text) => panel.indexOf(text)
-  for (const text of ['>File<', '>Board<', '>Canvas<', 'Clear canvas']) assert.ok(at(text) > 0, text)
-  assert.ok(at('>File<') < at('>Board<') && at('>Board<') < at('>Canvas<') && at('>Canvas<') < at('Clear canvas'))
+  for (const text of ['>File<', 'title="Board"', 'title="Page"', 'title="Preferences"', 'Clear canvas']) assert.ok(at(text) > 0, text)
+  assert.ok(at('>File<') < at('title="Board"') && at('title="Board"') < at('title="Page"') && at('title="Page"') < at('title="Preferences"') && at('title="Preferences"') < at('Clear canvas'))
   assert.match(panel, /className="menu-row library-row"[^>]*onClick=\{\(\) => \{ props\.onOpenLibrary\(\); setMenuOpen\(false\) \}\}/)
   assert.match(panel, /Export and import/)
   assert.match(panel, /Undo brings it back/)

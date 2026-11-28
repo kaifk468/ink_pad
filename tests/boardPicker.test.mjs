@@ -98,7 +98,7 @@ test('menu search finds the board rows by chalk, dark, grid, graph, isometric, c
 
 test('both menus have a Board section whose tiles call onBoardStyle and onCanvasType', () => {
   assert.match(sheet, /type SectionName = 'Diagram' \| 'Board'/)
-  assert.match(sheet, /SECTIONS: SectionName\[\] = \['Diagram', 'Board', 'Preferences'/)
+  assert.match(sheet, /SECTIONS: SectionName\[\] = \['Diagram', 'Board', 'Page', 'Preferences'/)
   assert.match(sheet, /id: 'board-style'[^\n]*BOARD_STYLE_KEYWORDS/)
   assert.match(sheet, /id: 'board-canvas'[^\n]*BOARD_CANVAS_KEYWORDS/)
   assert.match(sheet, /selected=\{picker\.style === id\} onClick=\{\(\) => props\.onBoardStyle\?\.\(id, picker\.dark, picker\.shade\)\}/)
@@ -109,12 +109,12 @@ test('both menus have a Board section whose tiles call onBoardStyle and onCanvas
   assert.doesNotMatch(sheet, /TEMPLATES/)
   assert.ok(sheet.indexOf("'Diagram', 'Board'") > 0)
 
-  assert.match(panel, /<div className="menu-section-title" data-section="board">Board<\/div>/)
+  assert.match(panel, /<MenuSection id="board" variant="menu" title="Board"/)
   assert.match(panel, /selected=\{picker\.style === id\} onClick=\{\(\) => props\.onBoardStyle\?\.\(id, picker\.dark, picker\.shade\)\}/)
   assert.match(panel, /selected=\{picker\.canvas === id\} onClick=\{\(\) => props\.onCanvasType\?\.\(id\)\}/)
   assert.match(panel, /props\.onBoardStyle\?\.\(picker\.style, dark, picker\.shade\)/)
   assert.match(panel, /Chalkboard is always dark/)
-  assert.ok(panel.indexOf('>File<') < panel.indexOf('>Board<') && panel.indexOf('>Board<') < panel.indexOf('>Canvas<'))
+  assert.ok(panel.indexOf('>File<') < panel.indexOf('title="Board"') && panel.indexOf('title="Board"') < panel.indexOf('title="Page"') && panel.indexOf('title="Page"') < panel.indexOf('title="Preferences"'))
   assert.doesNotMatch(panel, /PAGE_TEMPLATE_CHOICES/)
   // Both menus use the one shared preview file.
   assert.match(sheet, /from '\.\/BoardPreviews'/)
@@ -138,9 +138,10 @@ test('palette entries call chooseBoardStyle / chooseCanvasType in group Settings
 
 test('the empty-page "Choose board" button opens the menu at the Board section and never blocks the pen', () => {
   assert.match(hint, /className="empty-canvas-board" onClick=\{onBoard\}>Choose board/)
-  assert.match(app, /onBoard=\{\(\) => setMenuRequest\(\(count\) => count \+ 1\)\}/)
+  assert.match(app, /onBoard=\{\(\) => \{ setMenuTarget\('board'\); setMenuRequest\(\(count\) => count \+ 1\) \}\}/)
   assert.match(app, /menuRequest=\{menuRequest\}/)
-  assert.match(bar, /querySelector\('\[data-section="board"\]'\)\?\.scrollIntoView/)
+  assert.match(bar, /querySelector\(`\[data-section="\$\{scrollTarget\}"\]`\)\?\.scrollIntoView/)
+  assert.match(bar, /props\.menuTarget \?\? 'board'/)
   assert.match(css, /\.empty-canvas-hint \{[^}]*pointer-events: none/)
   assert.match(css, /\.empty-canvas-actions \{[^}]*pointer-events: none/)
   assert.match(css, /\.empty-canvas-board \{ pointer-events: auto/)

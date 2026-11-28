@@ -6025,6 +6025,8 @@ function App() {
   const [templateChooserOpen, setTemplateChooserOpen] = useState(false)
   /** Counter: the empty-page "Choose board" button bumps it and TopLeftBar opens the menu at the Board section. */
   const [menuRequest, setMenuRequest] = useState(0)
+  /** Which section the next menu request scrolls to: the Board (empty-page "Choose board") or the Page (palette "Page size: Custom…"). */
+  const [menuTarget, setMenuTarget] = useState<'board' | 'page'>('board')
   const [logoDialogOpen, setLogoDialogOpen] = useState(false)
   const [mermaidOpen, setMermaidOpen] = useState(false)
   // "My templates": saved on this device only (localStorage). Re-read each time the chooser opens; `templateSaveMode` opens it with the name field showing.
@@ -6214,6 +6216,7 @@ function App() {
     })),
     { id: 'page:size:current', label: `Page size: ${pageSizeLabel(undefined)}`, group: 'Pages', keywords: 'page size paper standard default growing sheet', run: () => { setPageSize(undefined) } },
     ...(Object.keys(PAGE_SIZES) as Array<keyof typeof PAGE_SIZES>).flatMap((word) => (['portrait', 'landscape'] as const).map((orient) => ({ id: `page:size:${word}:${orient}`, label: `Page size: ${pageSizeLabel(word, orient)}`, group: 'Pages', keywords: `page size paper sheet ${word} ${PAGE_SIZES[word].label.toLowerCase()} ${orient} print slide`, run: () => { setPageSize(word, orient) } }))),
+    { id: 'page:size:custom', label: 'Page size: Custom…', group: 'Pages', keywords: 'page size paper sheet custom width height dimensions menu', run: () => { setMenuTarget('page'); setMenuRequest((count) => count + 1) } },
     { id: 'view:fitPage', label: 'Fit page', group: 'View', keywords: 'zoom whole page sheet screen fit', run: fitPageView },
     ...(['faint', 'normal', 'bold'] as const).map((strength) => ({ id: `setting:marks:${strength}`, label: `Marks: ${strength[0].toUpperCase()}${strength.slice(1)}`, group: 'Settings', keywords: 'marks dots lines strength projector contrast board', run: () => chooseMarkStrength(strength) })),
     // Always last: equal search scores keep list order, so commands stay above diagrams. Opening goes through the Library's own open function (the open diagram is saved first).
@@ -6662,7 +6665,7 @@ function App() {
           const block = strokesRef.current.find((candidate) => candidate.kind === 'code' && candidate.id === codeEditor.id)
           return block?.kind === 'code' ? <CodeEditorOverlay key={codeEditor.id} item={block} viewport={viewportRef.current} onChange={(value) => { codeEditorValueRef.current = value }} onCommit={commitCodeEditor} /> : null
         })()}
-        {!hasInk && !textEditor && !codeEditor && !classBoxEditor && !libraryOpen && !filePanelOpen && !storagePanelOpen && !shortcutHelpOpen && !templateChooserOpen && !mermaidOpen && <EmptyCanvasHint desktop={inputMode === 'desktop'} onTemplates={() => setTemplateChooserOpen(true)} onBoard={() => setMenuRequest((count) => count + 1)} />}
+        {!hasInk && !textEditor && !codeEditor && !classBoxEditor && !libraryOpen && !filePanelOpen && !storagePanelOpen && !shortcutHelpOpen && !templateChooserOpen && !mermaidOpen && <EmptyCanvasHint desktop={inputMode === 'desktop'} onTemplates={() => setTemplateChooserOpen(true)} onBoard={() => { setMenuTarget('board'); setMenuRequest((count) => count + 1) }} />}
         <aside
           ref={umlToolboxRef}
           className={`uml-toolbox${umlToolboxMinimized ? ' minimized' : ''}${inputMode === 'desktop' ? ' desktop' : ''}`}
@@ -6791,6 +6794,10 @@ function App() {
           lanes={pageLanes}
           onLanes={updateLanes}
           menuRequest={menuRequest}
+          menuTarget={menuTarget}
+          pageSpec={pageSpec}
+          onPageSize={setPageSize}
+          sheetEnlarged={sheetEnlarged}
           pageSpacing={pageSpacing}
           onPageSpacing={setPageSpacing}
           sketchy={sketchy}

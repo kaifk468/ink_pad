@@ -12,6 +12,11 @@ import type { LaneSettings } from '../canvasLanes'
 import type { MarkStrength } from '../pageTemplates'
 import type { InputMode } from '../desktopInput'
 import { DesktopMenuSheet } from './DesktopMenuSheet'
+import { MenuSection } from './MenuSection'
+import { PageSizePicker, pagePickerProps } from './PageSizePicker'
+import { boardSummary, loadMenuSections, openMenuSection, saveMenuSections, toggleMenuSection, type MenuSectionId, type MenuSections, type MenuSectionState } from './menuSections'
+import { pageSummary } from '../pagePicker'
+import type { PageOrient, PageSizeWord, PageSpec } from '../pageSize'
 
 export type TopLeftBarProps = {
   /** Desktop only: undo and redo render inside the bar as icon buttons (the top-centre HistoryBar is not used). */
@@ -38,6 +43,12 @@ export type TopLeftBarProps = {
   onLanes?: (patch: LaneSettings) => void
   /** Counter: each increase opens the menu (sheet on Desktop, panel on Tablet) scrolled to its Board section. App bumps it from the empty-page "Choose board" button. */
   menuRequest?: number
+  /** Which section the menu opens at when menuRequest changes ('board' when not given). */
+  menuTarget?: 'board' | 'page'
+  /** Page size of this diagram (src/pageSize.ts), the setter, and whether content outside the chosen page keeps the sheet larger. */
+  pageSpec?: PageSpec
+  onPageSize?: (size: PageSizeWord | undefined, orient?: PageOrient, custom?: { width?: number; height?: number }) => unknown
+  sheetEnlarged?: boolean
   pageSpacing: PageSpacing
   onPageSpacing: (value: PageSpacing) => void
   /** Hand-drawn style of this diagram (the menu row shows in Desktop mode only). */
@@ -109,21 +120,30 @@ export function TopLeftBar(props: TopLeftBarProps) {
     return () => window.removeEventListener('pointerdown', onPointerDown)
   }, [menuRequested, desktop])
   // menuRequest (a counter from App) opens the menu at the Board section; the scroll happens once the menu is on screen.
-  const [scrollToBoard, setScrollToBoard] = useState(false)
+  const [scrollTarget, setScrollTarget] = useState<MenuSectionId | null>(null)
+  const [sectionState, setSectionState] = useState<MenuSectionState>(() => loadMenuSections())
+  const sections: MenuSections = {
+    state: sectionState,
+    toggle: (id) => setSectionState((prev) => { const next = toggleMenuSection(prev, id); saveMenuSections(next); return next }),
+    open: (id) => setSectionState((prev) => { const next = openMenuSection(prev, id); if (next !== prev) saveMenuSections(next); return next }),
+  }
   const lastRequestRef = useRef(props.menuRequest ?? 0)
   useEffect(() => {
     const request = props.menuRequest ?? 0
     if (request === lastRequestRef.current) return
     lastRequestRef.current = request
+    const target: MenuSectionId = props.menuTarget ?? 'board'
+    // A folded target opens first so there is something to scroll to.
+    setSectionState((prev) => { const next = openMenuSection(prev, target); if (next !== prev) saveMenuSections(next); return next })
     setMenuOpen(true)
-    setScrollToBoard(true)
-  }, [props.menuRequest])
+    setScrollTarget(target)
+  }, [props.menuRequest, props.menuTarget])
   useEffect(() => {
-    if (!menuRequested) { setScrollToBoard(false); return }
-    if (!scrollToBoard) return
-    const frame = requestAnimationFrame(() => menuRef.current?.querySelector('[data-section="board"]')?.scrollIntoView({ block: 'start' }))
+    if (!menuRequested) { setScrollTarget(null); return }
+    if (!scrollTarget) return
+    const frame = requestAnimationFrame(() => menuRef.current?.querySelector(`[data-section="${scrollTarget}"]`)?.scrollIntoView({ block: 'start' }))
     return () => cancelAnimationFrame(frame)
-  }, [menuRequested, scrollToBoard])
+  }, [menuRequested, scrollTarget])
   const [editingTitle, setEditingTitle] = useState(false)
   const [draftTitle, setDraftTitle] = useState('')
   const editingTitleRef = useRef(false)
@@ -163,7 +183,7 @@ export function TopLeftBar(props: TopLeftBarProps) {
         <button ref={menuButtonRef} className={`top-icon-button${menuRequested ? ' selected' : ''}`} type="button" aria-label="Menu" aria-haspopup="true" aria-expanded={menuRequested} title="File, page and canvas options" onClick={() => setMenuOpen((value) => !value)}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </button>
-        {menuRequested && desktop && <DesktopMenuSheet {...props} onClose={closeSheet} />}
+        {menuRequested && desktop && <DesktopMenuSheet {...props} sections={sections} onClose={closeSheet} />}
         {menuOpen && <div className="menu-panel" role="group" aria-label="Menu">
           <div className="menu-brand">
             <span className="brand-mark" aria-hidden="true"><span /></span>
@@ -186,7 +206,7 @@ export function TopLeftBar(props: TopLeftBarProps) {
           </button>
 
           <div className="menu-divider" role="separator" />
-          <div className="menu-section-title" data-section="board">Board</div>
+          <MenuSection id="board" variant="menu" title="Board" summary={boardSummary(picker)} open={sections.state.board} onToggle={() => sections.toggle('board')}>
           <div className="menu-setting">
             <span className="menu-setting-label">Style</span>
             <div className="bp-tiles" role="group" aria-label="Board style">
@@ -237,9 +257,15 @@ export function TopLeftBar(props: TopLeftBarProps) {
                 ))}
               </div>}
           </div>
+          </MenuSection>
 
           <div className="menu-divider" role="separator" />
-          <div className="menu-section-title">Canvas</div>
+          <MenuSection id="page" variant="menu" title="Page" summary={pageSummary(props.pageSpec)} open={sections.state.page} onToggle={() => sections.toggle('page')}>
+            <PageSizePicker variant="menu" touch={true} {...pagePickerProps(props)} />
+          </MenuSection>
+
+          <div className="menu-divider" role="separator" />
+          <MenuSection id="preferences" variant="menu" title="Preferences" open={sections.state.preferences} onToggle={() => sections.toggle('preferences')}>
           <button className="menu-row menu-switch-row" type="button" role="switch" aria-checked={props.inputMode === 'desktop'} onClick={() => props.onInputMode(props.inputMode === 'desktop' ? 'tablet' : 'desktop')}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg>
             <span className="menu-row-label menu-row-stack"><span>Desktop mode</span><span className="menu-row-sub">A mouse draws and edits. The pen and touch stay as they are</span></span>
@@ -274,6 +300,7 @@ export function TopLeftBar(props: TopLeftBarProps) {
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10h.01M11 10h.01M15 10h.01M8 14h8"/></svg>
             <span className="menu-row-label">Keyboard shortcuts</span><span className="menu-row-hint">?</span>
           </button>}
+          </MenuSection>
 
           <div className="menu-divider" role="separator" />
           <button className="menu-row clear-row" type="button" onClick={() => { props.onClear(); setMenuOpen(false) }} disabled={!props.hasInk}>

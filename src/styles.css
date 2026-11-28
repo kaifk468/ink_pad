@@ -1015,6 +1015,37 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .home-new-chooser .home-new-theme button.selected { background: var(--home-accent-soft); color: #354fc2; }
 @media (max-width: 420px) { .home-new-chooser .home-new-canvases { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
+/* Collapsible menu sections (round 13, #333) and the page size picker (round 13, #327). Only the chevron animates (transform). */
+.menu-fold, .ms-fold { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; box-sizing: border-box; border: 0; background: transparent; color: #6a707c; font: inherit; text-align: left; cursor: pointer; }
+.menu-fold { min-height: 44px; padding: 4px 10px; border-radius: 10px; }
+.menu-fold:hover { background: #f1f3f7; }
+.menu-fold:focus-visible { outline: 2px solid #475fdb; outline-offset: -2px; }
+.menu-fold-section [hidden], .ms-section [hidden] { display: none; }
+.fold-chevron { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform 120ms ease-out; }
+.menu-fold.open .fold-chevron, .ms-fold.open .fold-chevron { transform: rotate(90deg); }
+.fold-title { flex: none; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.fold-summary { flex: 1 1 auto; min-width: 0; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+@media (prefers-reduced-motion: reduce) { .fold-chevron { transition: none; } }
+.bp-tile-sub { overflow: hidden; color: #6a707c; font-size: 11px; font-weight: 500; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.bp-tile.selected .bp-tile-sub { color: inherit; }
+.pp-preview { background: #eceef3; }
+.pp-sheet { fill: #fff; stroke: #8b91a0; stroke-width: 1; }
+.pp-grow { fill: none; stroke: #8b91a0; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.pp-setting { display: flex; flex-direction: column; gap: 4px; }
+.pp-setting-label { color: #4b505b; font-size: 13px; font-weight: 600; }
+.pp-fields { display: flex; align-items: flex-end; gap: 8px; }
+.pp-field { display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; gap: 2px; color: #4b505b; font-size: 12px; font-weight: 600; }
+.pp-field input { width: 100%; min-width: 0; height: 36px; box-sizing: border-box; padding: 0 8px; border: 1px solid #c9cdd6; border-radius: 8px; background: #fff; color: #1f2126; font: inherit; font-size: 14px; }
+.pp-field.touch input { height: 44px; font-size: 16px; }
+.pp-field input:focus-visible { outline: 2px solid #475fdb; outline-offset: 1px; }
+.pp-times { padding-bottom: 8px; color: #6a707c; }
+.pp-notice { margin: 0; }
+.home-new-chooser .pp-setting { gap: 6px; }
+.home-new-chooser .pp-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.home-new-chooser .bp-tile-sub { color: var(--home-muted); }
+.home-new-chooser .bp-tile.selected .bp-tile-sub { color: inherit; }
+@media (max-width: 420px) { .home-new-chooser .pp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 /* Desktop navigation sheet (docs/ui-design-brief.md section 8). Tablet keeps the .menu-panel dropdown above. */
 .app-shell[data-input-mode="desktop"] .ms-sheet { position: fixed; z-index: 6; left: 16px; top: 72px; bottom: 90px; display: flex; flex-direction: column; width: 320px; max-width: calc(100vw - 32px); box-sizing: border-box; overflow: hidden; border: 1px solid var(--ip-line); border-radius: var(--ip-radius-sheet); background: var(--ip-surface); color: var(--ip-text); box-shadow: var(--ip-shadow-3); animation: ms-in var(--ip-dur-sheet) var(--ip-ease-out) both; }
 @keyframes ms-in { from { opacity: 0; transform: translateX(var(--ip-slide-x, -16px)); } to { opacity: 1; transform: none; } }
@@ -1069,3 +1100,19 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .app-shell[data-input-mode="desktop"] .lane-stepper button { height: 30px; border-radius: 8px; background: var(--ip-surface); color: var(--ip-accent); font-size: 18px; box-shadow: var(--ip-shadow-1); }
 .app-shell[data-input-mode="desktop"] .lane-stepper output { font-size: 13px; color: var(--ip-text); }
 .app-shell[data-input-mode="desktop"] .lane-name-input { height: 30px; padding: 0 8px; border: 1px solid var(--ip-line); border-radius: 8px; background: var(--ip-surface); color: inherit; font-size: 13px; }
+
+/* Desktop styles for the collapsible sections and the page size picker (round 13). */
+.app-shell[data-input-mode="desktop"] .ms-fold-title { padding: 0; }
+.app-shell[data-input-mode="desktop"] .ms-fold { min-height: 36px; padding: 0 8px; border-radius: var(--ip-radius-control); color: var(--ip-muted); transition: background-color var(--ip-dur-fast); }
+.app-shell[data-input-mode="desktop"] .ms-fold:hover { background: var(--ip-surface-2); }
+.app-shell[data-input-mode="desktop"] .ms-fold:focus-visible { outline: 2px solid var(--ip-accent); outline-offset: 2px; }
+.app-shell[data-input-mode="desktop"] .ms-fold .fold-title { font-size: 11px; font-weight: 600; letter-spacing: .06em; }
+.app-shell[data-input-mode="desktop"] .ms-fold .fold-summary { font-size: 12px; font-weight: 400; color: var(--ip-faint, var(--ip-muted)); }
+.app-shell[data-input-mode="desktop"] .pp-preview { background: var(--ip-surface-2); }
+.app-shell[data-input-mode="desktop"] .pp-sheet { fill: var(--ip-surface); stroke: var(--ip-muted); }
+.app-shell[data-input-mode="desktop"] .pp-grow { stroke: var(--ip-muted); }
+.app-shell[data-input-mode="desktop"] .pp-field { color: var(--ip-muted); }
+.app-shell[data-input-mode="desktop"] .pp-field input { border-color: var(--ip-line); background: var(--ip-surface); color: var(--ip-text); }
+.app-shell[data-input-mode="desktop"] .pp-field input:focus-visible { outline-color: var(--ip-accent); }
+.app-shell[data-input-mode="desktop"] .pp-tiles .bp-tile-sub { color: var(--ip-faint, var(--ip-muted)); }
+.app-shell[data-input-mode="desktop"] .pp-tiles .bp-tile.selected .bp-tile-sub { color: inherit; }
