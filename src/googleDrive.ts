@@ -37,11 +37,37 @@ export class DriveAuthError extends Error {
 
 export class DriveHttpError extends Error {
   status: number
-  constructor(status: number) {
+  /** Milliseconds Google asked to wait (Retry-After), when it said. */
+  retryAfterMs?: number
+  /** Google's error reason (such as rateLimitExceeded), when the reply had one. */
+  reason?: string
+  constructor(status: number, extra?: { retryAfterMs?: number; reason?: string }) {
     super(status === 403 ? 'Google Drive refused the request (is the Drive API enabled?).' : status === 429 ? 'Google Drive is busy. Try again in a moment.' : `Google Drive error (${status}).`)
     this.name = 'DriveHttpError'
     this.status = status
+    if (extra?.retryAfterMs !== undefined) this.retryAfterMs = extra.retryAfterMs
+    if (extra?.reason) this.reason = extra.reason
   }
+}
+
+async function httpError(response: Response): Promise<DriveHttpError> {
+  let retryAfterMs: number | undefined
+  let reason: string | undefined
+  try {
+    const header = response.headers?.get?.('Retry-After')
+    if (header) {
+      const seconds = Number(header)
+      const when = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header) - Date.now()
+      if (Number.isFinite(when) && when >= 0) retryAfterMs = when
+    }
+  } catch { /* no header */ }
+  if (response.status === 403) {
+    try {
+      const body = await response.clone().json() as { error?: { errors?: Array<{ reason?: string }>; status?: string } }
+      reason = body?.error?.errors?.[0]?.reason ?? body?.error?.status
+    } catch { /* not JSON */ }
+  }
+  return new DriveHttpError(response.status, { retryAfterMs, reason })
 }
 
 export type DriveEnv = {
@@ -68,7 +94,7 @@ async function call(env: DriveEnv, url: string, init: RequestInit = {}, retry = 
     await env.getToken(true)
     return call(env, url, init, false)
   }
-  if (!response.ok) throw new DriveHttpError(response.status)
+  if (!response.ok) throw await httpError(response)
   return response
 }
 
@@ -276,6 +302,13 @@ export function createDriveBackend(env: DriveEnv, options: { cache?: DriveCache 
         if (parsed.ok) return parsed.document
       }
       return (await download(id))?.document ?? null
+    },
+    async hasPendingChanges(id) {
+      if (uploadQueues.has(id)) return true
+      try {
+        const cached = cache ? await cache.get(id) : null
+        return Boolean(cached?.pending)
+      } catch { return false }
     },
     async loadText(id) {
       // an edit still on its way to Drive is newer than Drive's file: wait for it, and prefer an unsent browser copy

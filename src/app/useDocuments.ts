@@ -1295,7 +1295,11 @@ export function useDocuments(host: DocumentHost) {
   const [backupTick, setBackupTick] = useState(0)
   const backupStore = (() => { try { return window.localStorage } catch { return null } })()
   const lastBackupLine = backupTick >= 0 ? lastBackupText(readLastBackup(backupStore, storage.kind)) : ''
+  const backupJobLockRef = useRef(false)
   const backupApi = createBackupApi({
+    jobLock: backupJobLockRef,
+    flushOpenDiagram: () => persistNow().then(() => flushCopy()),
+    getOpenDocumentId: () => docIdRef.current,
     storageKind: storage.kind,
     storageLabel: storageLabelText(storage),
     locked: storage.locked,

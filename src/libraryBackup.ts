@@ -1,9 +1,9 @@
 import { DOCUMENT_FILE_EXTENSION, isLossyParse, parseDocument, stringifyDocument, type InkPadDocument } from './documentFormat'
 import type { DocumentSummary, FolderRecord } from './documentStore'
-import { sanitizeName, uniqueName } from './deviceStore'
+import { sanitizeName, stripCopySuffix, uniqueName } from './deviceStore'
 import { cleanFolderName } from './folderTree'
-import type { StorageBackend } from './storageBackend'
-import { ZipError, openZip, writeZip } from './zipStore'
+import type { StorageBackend, UnlistedFile } from './storageBackend'
+import { ZIP_MAX_ENTRIES, ZipError, openZip, writeZip } from './zipStore'
 
 /**
  * Library backup and restore (pure logic against the StorageBackend interface; no DOM).
@@ -105,18 +105,38 @@ export function folderPaths(folders: ReadonlyArray<FolderRecord>): Map<string, s
 
 const pathKey = (names: ReadonlyArray<string>) => names.join('\u0000')
 
-function retryable(error: unknown): boolean {
-  return !(error instanceof Error && error.name === 'DriveAuthError')
+const MAX_RETRY_WAIT_MS = 30_000
+const RATE_LIMIT_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'sharingRateLimitExceeded', 'RESOURCE_EXHAUSTED'])
+type ErrorLike = { name?: unknown; status?: unknown; reason?: unknown; retryAfterMs?: unknown }
+
+/** An error that means "stop this whole run": retrying or carrying on with the next diagram cannot help. Returns the sentence for the person. */
+export function fatalStopReason(error: unknown): string | null {
+  const name = error instanceof Error || (typeof error === 'object' && error !== null) ? String((error as ErrorLike).name ?? '') : ''
+  if (name === 'DriveAuthError') return 'Google sign-in has expired. Sign in again, then run this again. Nothing already saved was changed.'
+  if (name === 'QuotaExceededError') return 'This device is out of storage space. Free some space, then run this again. Nothing already saved was changed.'
+  return null
 }
 
-async function withRetry<T>(work: () => Promise<T>, retries: number, sleep: (ms: number) => Promise<void>, baseDelay = 400): Promise<T> {
+/** Only network errors (no HTTP status), 429, 5xx and 403 rate-limit replies are worth another try; any other 4xx will fail the same way. */
+function retryable(error: unknown): boolean {
+  if (fatalStopReason(error)) return false
+  const status = typeof (error as ErrorLike | null)?.status === 'number' ? ((error as ErrorLike).status as number) : null
+  if (status === null) return true
+  if (status === 429 || status >= 500) return true
+  if (status === 403) return RATE_LIMIT_REASONS.has(String((error as ErrorLike).reason ?? ''))
+  return false
+}
+
+async function withRetry<T>(work: () => Promise<T>, retries: number, sleep: (ms: number) => Promise<void>, baseDelay = 400, random: () => number = Math.random): Promise<T> {
   let attempt = 0
   for (;;) {
     try {
       return await work()
     } catch (error) {
       if (attempt >= retries || !retryable(error)) throw error
-      await sleep(baseDelay * 2 ** attempt)
+      const asked = (error as ErrorLike).retryAfterMs
+      const backoff = Math.min(MAX_RETRY_WAIT_MS, baseDelay * 2 ** attempt) * (0.5 + 0.5 * random())
+      await sleep(typeof asked === 'number' && Number.isFinite(asked) ? Math.min(MAX_RETRY_WAIT_MS, Math.max(asked, 0)) : Math.round(backoff))
       attempt += 1
     }
   }
@@ -145,6 +165,8 @@ export type BackupOptions = {
   yieldEvery?: number
   yield?: () => Promise<void>
   sleep?: (ms: number) => Promise<void>
+  /** 0..1 jitter source for retry waits (tests). */
+  random?: () => number
   /** Retries for a diagram that could not be read (default 2). */
   readRetries?: number
   sourceLabel?: string
@@ -160,29 +182,66 @@ type CollectedBackup = {
   /** Bytes of each file's text (kept to compare with what was written). */
 }
 
-/** Zip-safe path pieces: sanitised, never empty, repeated names made unique. Shared by the zip and the folder writer. */
-function entryFileName(folders: string[], title: string, taken: Set<string>): string {
-  const dirs = folders.map((name) => sanitizeName(name, 'Folder'))
-  const base = sanitizeName(title)
-  const prefix = ['diagrams', ...dirs].join('/')
-  const name = uniqueName(base, new Set([...taken].filter((entry) => entry.startsWith(`${prefix}/`)).map((entry) => entry.slice(prefix.length + 1))), DOCUMENT_FILE_EXTENSION)
-  return `${prefix}/${name}`
+/**
+ * Zip-safe path pieces: sanitised, never empty, repeated names made unique. Shared by the zip and the folder writer.
+ * Folder and file names are unique case-insensitively PER FOLDER (a zip, Windows and a Mac treat "Design" and "design" as one name),
+ * while the manifest keeps the real folder names in each record's `path`.
+ */
+function createEntryNamer() {
+  const dirByPath = new Map<string, string>()
+  const subdirNames = new Map<string, Set<string>>()
+  const fileNames = new Map<string, Set<string>>()
+  const dirFor = (folders: ReadonlyArray<string>): string => {
+    let dir = 'diagrams'
+    for (let i = 1; i <= folders.length; i += 1) {
+      const key = pathKey(folders.slice(0, i))
+      let known = dirByPath.get(key)
+      if (!known) {
+        const used = subdirNames.get(dir) ?? new Set<string>()
+        const name = uniqueName(sanitizeName(folders[i - 1], 'Folder'), used)
+        used.add(name)
+        subdirNames.set(dir, used)
+        known = `${dir}/${name}`
+        dirByPath.set(key, known)
+      }
+      dir = known
+    }
+    return dir
+  }
+  return (folders: ReadonlyArray<string>, title: string): string => {
+    const dir = dirFor(folders)
+    const used = fileNames.get(dir) ?? new Set<string>()
+    const name = uniqueName(sanitizeName(title), used, DOCUMENT_FILE_EXTENSION)
+    used.add(name)
+    fileNames.set(dir, used)
+    return `${dir}/${name}`
+  }
 }
+
+/** Same limits as reading a backup back (cleanPath): never blank, at most MAX_NAME_CHARS, at most MAX_PATH_DEPTH levels. */
+const backupFolderName = (name: string) => name.trim().slice(0, MAX_NAME_CHARS).trim() || 'Folder'
+const backupTitle = (title: string) => title.trim().slice(0, MAX_NAME_CHARS).trim() || 'Untitled diagram'
 
 export class BackupCancelled extends Error {
   constructor() { super('The backup was cancelled. Nothing was changed.'); this.name = 'BackupCancelled' }
 }
 
-async function collect(backend: StorageBackend, options: BackupOptions): Promise<CollectedBackup> {
-  const { documents, folders } = await backend.list()
-  const paths = folderPaths(folders)
+async function collect(backend: StorageBackend, options: BackupOptions, forZip: boolean): Promise<CollectedBackup> {
+  const { documents, folders, unlisted = [] } = await backend.list({ complete: true })
+  const rawPaths = folderPaths(folders)
+  const paths = new Map<string, string[]>()
+  for (const [id, names] of rawPaths) paths.set(id, names.map(backupFolderName).slice(0, MAX_PATH_DEPTH))
+  const namer = createEntryNamer()
   const starred = new Set(options.starredIds ?? [])
   const yieldNow = options.yield ?? defaultYield
   const yieldEvery = Math.max(1, Math.floor(options.yieldEvery ?? 1))
   const sleep = options.sleep ?? defaultSleep
-  if (documents.length > MAX_DIAGRAMS) throw new Error('This library has too many diagrams for one backup.')
+  const everything = documents.length + unlisted.length
+  if (everything > MAX_DIAGRAMS) throw new Error('This library has too many diagrams for one backup.')
+  // checked before anything is read: a zip holds at most 65,535 entries (the manifest is one)
+  if (forZip && everything + 1 > ZIP_MAX_ENTRIES) throw new Error(`This library has ${everything} diagrams, more than one backup file can hold (${ZIP_MAX_ENTRIES - 1}). Back up to a folder instead.`)
 
-  const sorted = [...documents].sort((a, b) => {
+  const sorted: Array<DocumentSummary & { unlistedFile?: UnlistedFile }> = [...documents, ...unlisted.map((file) => ({ ...file, unlistedFile: file }))].sort((a, b) => {
     const pa = pathKey(paths.get(a.folderId ?? '') ?? [])
     const pb = pathKey(paths.get(b.folderId ?? '') ?? [])
     return pa === pb ? a.title.toLowerCase().localeCompare(b.title.toLowerCase()) || a.id.localeCompare(b.id) : pa.localeCompare(pb)
@@ -191,17 +250,16 @@ async function collect(backend: StorageBackend, options: BackupOptions): Promise
   const records: BackupDiagramRecord[] = []
   const failed: BackupIssue[] = []
   const keptAsIs: BackupIssue[] = []
-  const taken = new Set<string>()
   options.onProgress?.(0, sorted.length)
   for (let index = 0; index < sorted.length; index += 1) {
     if (options.isCancelled?.()) throw new BackupCancelled()
     const entry = sorted[index]
-    const title = entry.title || 'Untitled diagram'
+    const title = backupTitle(entry.title)
     try {
-      const text = await withRetry(() => sourceText(backend, entry.id), options.readRetries ?? 2, sleep)
+      if (entry.unlistedFile?.unreadable) throw new Error(entry.unlistedFile.unreadable)
+      const text = await withRetry(() => sourceText(backend, entry.id), options.readRetries ?? 2, sleep, 400, options.random)
       const folderNames = entry.folderId ? paths.get(entry.folderId) ?? [] : []
-      const file = entryFileName(folderNames, title, taken)
-      taken.add(file)
+      const file = namer(folderNames, title)
       files.push({ file, text })
       const parsed = parseDocument(text)
       if (!parsed.ok) keptAsIs.push({ title, reason: parsed.error })
@@ -216,14 +274,18 @@ async function collect(backend: StorageBackend, options: BackupOptions): Promise
         ...(entry.pageCount && entry.pageCount > 1 ? { pageCount: entry.pageCount } : {}),
       })
     } catch (error) {
+      const stop = fatalStopReason(error)
+      if (stop) throw new Error(`The backup stopped after ${index} of ${sorted.length} diagrams. ${stop} No backup file was written.`)
       failed.push({ title, reason: errorMessage(error, 'Could not be read.') })
     }
     options.onProgress?.(index + 1, sorted.length)
     if ((index + 1) % yieldEvery === 0) await yieldNow()
   }
 
+  const folderSeen = new Set<string>()
   const folderRecords: BackupFolderRecord[] = [...folders]
-    .map((folder) => ({ path: paths.get(folder.id) ?? [folder.name], createdAt: folder.createdAt ?? '' }))
+    .map((folder) => ({ path: paths.get(folder.id) ?? [backupFolderName(folder.name)], createdAt: folder.createdAt ?? '' }))
+    .filter((record) => { const key = pathKey(record.path); if (folderSeen.has(key)) return false; folderSeen.add(key); return true })
     .sort((a, b) => a.path.length - b.path.length || pathKey(a.path).localeCompare(pathKey(b.path)))
   const manifest: BackupManifest = {
     format: BACKUP_FORMAT,
@@ -259,7 +321,7 @@ export async function verifyBackupBytes(bytes: Uint8Array, expected: { manifest:
 
 /** Reads the whole library (read-only) and returns the zip bytes plus a report. Throws if the finished file does not verify. */
 export async function createBackup(backend: StorageBackend, options: BackupOptions = {}): Promise<{ bytes: Uint8Array; report: BackupReport }> {
-  const collected = await collect(backend, options)
+  const collected = await collect(backend, options, true)
   const now = options.now ?? new Date()
   const bytes = writeZip([
     { name: MANIFEST_NAME, data: encoder.encode(JSON.stringify(collected.manifest, null, 2)) },
@@ -284,30 +346,43 @@ export function uniqueBackupFolderName(date: Date, taken: ReadonlySet<string>): 
   return uniqueName(backupFileName(date).slice(0, -BACKUP_EXTENSION.length), new Set(taken))
 }
 
-/** Writes the same tree as the zip (manifest.json last, so an interrupted backup is never mistaken for a finished one). */
+export const INCOMPLETE_NAME = 'INCOMPLETE.txt'
+
+/**
+ * Writes the same tree as the zip. Order: every diagram file, each read back and compared, THEN manifest.json, read back too.
+ * Without a verified manifest the folder is not a finished backup: when anything fails (or the job is cancelled part way) an
+ * INCOMPLETE.txt is written and there is no manifest, so a half-written folder can never be mistaken for a good one.
+ */
 export async function backupToFolder(backend: StorageBackend, writer: BackupFolderWriter, options: BackupOptions = {}): Promise<BackupReport> {
-  const collected = await collect(backend, options)
+  const collected = await collect(backend, options, false)
   const dirs = new Set<string>()
   for (const entry of collected.files) {
     const parts = entry.file.split('/').slice(0, -1)
     for (let i = 1; i <= parts.length; i += 1) dirs.add(parts.slice(0, i).join('/'))
   }
-  for (const dir of [...dirs].sort((a, b) => a.length - b.length)) await writer.makeDir(dir)
   const yieldNow = options.yield ?? defaultYield
-  for (const entry of collected.files) {
-    if (options.isCancelled?.()) throw new BackupCancelled()
-    await writer.writeFile(entry.file, entry.text)
-    await yieldNow()
-  }
   const manifestText = JSON.stringify(collected.manifest, null, 2)
-  await writer.writeFile(MANIFEST_NAME, manifestText)
   let verified = false
-  if (writer.readText) {
-    for (const entry of [{ file: MANIFEST_NAME, text: manifestText }, ...collected.files]) {
-      const back = await writer.readText(entry.file)
-      if (back !== entry.text) throw new Error(`“${entry.file}” could not be read back from the folder, so the backup cannot be trusted.`)
+  try {
+    for (const dir of [...dirs].sort((a, b) => a.length - b.length)) await writer.makeDir(dir)
+    for (const entry of collected.files) {
+      if (options.isCancelled?.()) throw new BackupCancelled()
+      await writer.writeFile(entry.file, entry.text)
+      if (writer.readText) {
+        const back = await writer.readText(entry.file)
+        if (back !== entry.text) throw new Error(`“${entry.file}” could not be read back from the folder, so the backup cannot be trusted.`)
+      }
+      await yieldNow()
     }
-    verified = true
+    await writer.writeFile(MANIFEST_NAME, manifestText)
+    if (writer.readText) {
+      const back = await writer.readText(MANIFEST_NAME)
+      if (back !== manifestText) throw new Error('manifest.json could not be read back from the folder, so the backup cannot be trusted.')
+      verified = true
+    }
+  } catch (error) {
+    try { await writer.writeFile(INCOMPLETE_NAME, `This backup is NOT complete (${errorMessage(error)}).\nThere is no manifest.json on purpose. Do not restore from this folder; run the backup again.\n`) } catch { /* the missing manifest already says it */ }
+    throw error
   }
   return { ...collected.report, verified }
 }
@@ -445,6 +520,8 @@ type TargetIndex = {
   folderIds: Map<string, string>
   docs: Map<string, DocumentSummary[]>
   knownIds: Set<string>
+  /** Device folders only: files named "<title> (n)" by key of the title without the suffix. */
+  suffixed: Map<string, DocumentSummary[]>
 }
 const docKey = (kind: string, folderId: string | null, title: string) => `${folderId ?? ''}\u0001${nameKey(kind, title)}`
 
@@ -458,12 +535,17 @@ async function indexTarget(target: StorageBackend): Promise<TargetIndex> {
   }
   const docs = new Map<string, DocumentSummary[]>()
   const knownIds = new Set<string>()
+  const suffixed = new Map<string, DocumentSummary[]>()
   for (const doc of [...documents].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.id.localeCompare(b.id))) {
     const key = docKey(target.kind, doc.folderId ?? null, doc.title)
     docs.set(key, [...(docs.get(key) ?? []), doc])
     knownIds.add(doc.id)
+    if (target.kind === 'device' && stripCopySuffix(doc.title) !== doc.title) {
+      const base = docKey(target.kind, doc.folderId ?? null, stripCopySuffix(doc.title))
+      suffixed.set(base, [...(suffixed.get(base) ?? []), doc])
+    }
   }
-  return { kind: target.kind, folderIds, docs, knownIds }
+  return { kind: target.kind, folderIds, docs, knownIds, suffixed }
 }
 
 /** Every folder path the backup needs, parents before children (diagram paths imply their parents). */
@@ -495,7 +577,9 @@ export type RestorePlan = {
 }
 
 /** The preview shown before anything changes. Reads the target (list only) and never writes. */
-export async function planRestore(backup: BackupModel, target: StorageBackend): Promise<RestorePlan> {
+export async function planRestore(backup: BackupModel, target: StorageBackend, options: { yield?: () => Promise<void>; yieldEvery?: number } = {}): Promise<RestorePlan> {
+  const yieldNow = options.yield ?? defaultYield
+  const yieldEvery = Math.max(1, Math.floor(options.yieldEvery ?? 25))
   const idx = await indexTarget(target)
   const paths = neededFolderPaths(backup)
   let foldersToCreate = 0
@@ -510,26 +594,35 @@ export async function planRestore(backup: BackupModel, target: StorageBackend): 
   const refused: BackupIssue[] = []
   let existing = 0
   let toAdd = 0
-  for (const entry of backup.diagrams) {
+  for (let index = 0; index < backup.diagrams.length; index += 1) {
+    if (index > 0 && index % yieldEvery === 0) await yieldNow()
+    const entry = backup.diagrams[index]
     const analysed = analyse(entry)
     if ('refusal' in analysed) { refused.push({ title: entry.title, reason: analysed.refusal }); continue }
     const folderId = entry.path.length === 0 ? null : folderIdFor.get(pathKey(entry.path.map((name) => name.toLowerCase()))) ?? undefined
     if (folderId === undefined) { toAdd += 1; continue }
     const key = docKey(target.kind, folderId, entry.title)
     const taken = used.get(key) ?? 0
-    if (taken < (idx.docs.get(key)?.length ?? 0)) { used.set(key, taken + 1); existing += 1 } else toAdd += 1
+    if (taken < (idx.docs.get(key)?.length ?? 0)) { used.set(key, taken + 1); existing += 1 }
+    else if (taken - (idx.docs.get(key)?.length ?? 0) < (idx.suffixed.get(key)?.length ?? 0)) { used.set(key, taken + 1); existing += 1 } // "Plan (2)" on a device folder; the restore itself confirms by content
+    else toAdd += 1
   }
   return { folders: paths.length, foldersToCreate, diagrams: backup.diagrams.length - refused.length, existing, toAdd, refused, damaged: backup.damaged }
 }
+
+export const OPEN_NOW_REASON = 'Open now — close it and restore again'
 
 export type RestoreOptions = {
   conflict?: ConflictRule
   onProgress?: (done: number, total: number) => void
   yield?: () => Promise<void>
   sleep?: (ms: number) => Promise<void>
-  /** Retries per save after the first try (default 3, waiting 400, 800, 1600 ms). */
+  /** Retries per save after the first try (default 3, waiting 400, 800, 1600 ms with jitter). */
   retries?: number
+  random?: () => number
   isCancelled?: () => boolean
+  /** Ids in the target that must never be overwritten (the diagram open right now). */
+  protectedIds?: Iterable<string>
 }
 export type RestoreReport = {
   created: number
@@ -545,7 +638,15 @@ export type RestoreReport = {
   /** Stars the target refused (they can be starred again by hand). */
   starsFailed: number
   cancelled: boolean
+  /** Why an existing diagram was left alone under "Overwrite if newer" (and other notes the person should see). */
+  notes: BackupIssue[]
+  /** Copies saved as "<title> (before restore)" before an overwrite. */
+  safetyCopies: number
+  /** Set when the run stopped early on an error that would hit every remaining diagram (sign-in expired, device full). */
+  stopped?: string
 }
+
+const sameDocument = (a: InkPadDocument, b: InkPadDocument) => stringifyDocument({ ...a, title: '' }) === stringifyDocument({ ...b, title: '' })
 
 /** True when the target's diagram holds exactly what the backup holds (the title is not compared: a device file's title is its file name). Any doubt means false. */
 async function sameContent(target: StorageBackend, match: DocumentSummary, document: InkPadDocument): Promise<boolean> {
@@ -557,7 +658,7 @@ async function sameContent(target: StorageBackend, match: DocumentSummary, docum
       theirs = parsed && parsed.ok ? parsed.document : null
     } else theirs = await target.load(match.id)
     if (!theirs) return false
-    return stringifyDocument({ ...theirs, title: '' }) === stringifyDocument({ ...document, title: '' })
+    return sameDocument(theirs, document)
   } catch { return false }
 }
 
@@ -566,17 +667,22 @@ const timeOf = (value: string) => { const t = Date.parse(value); return Number.i
 /**
  * Puts a backup's folders and diagrams into the target storage. Never removes or moves anything. Existing diagrams are
  * kept unless the rule says otherwise: 'skip' (default) leaves them, 'keep-both' adds "<title> (restored)" once,
- * 'overwrite-newer' replaces one only when the backup's updatedAt is strictly newer and the match is unambiguous.
- * A failure is listed and never stops the rest.
+ * 'overwrite-newer' replaces one only when the backup document's OWN updatedAt is strictly newer than the target document's
+ * (listing times mean different things per storage, so they are never compared), the content differs, the match is unambiguous,
+ * the diagram is not open or waiting to upload, and a copy of the current version could first be saved as "<title> (before restore)".
+ * A failure is listed and never stops the rest, except one that would hit every diagram (sign-in expired, device full).
  */
 export async function restoreBackup(backup: BackupModel, target: StorageBackend, options: RestoreOptions = {}): Promise<RestoreReport> {
   const conflict = options.conflict ?? 'skip'
   const yieldNow = options.yield ?? defaultYield
   const sleep = options.sleep ?? defaultSleep
   const retries = options.retries ?? 3
+  const random = options.random
+  const protectedIds = new Set(options.protectedIds ?? [])
   const kind = target.kind
   const idx = await indexTarget(target)
-  const report: RestoreReport = { created: 0, overwritten: 0, skipped: 0, refused: [], failed: [], damaged: backup.damaged, folders: 0, foldersCreated: 0, starredIds: [], starsFailed: 0, cancelled: false }
+  const report: RestoreReport = { created: 0, overwritten: 0, skipped: 0, refused: [], failed: [], damaged: backup.damaged, folders: 0, foldersCreated: 0, starredIds: [], starsFailed: 0, cancelled: false, notes: [], safetyCopies: 0 }
+  const retry = <T,>(work: () => Promise<T>) => withRetry(work, retries, sleep, 400, random)
 
   // 1. folders, parents first
   const folderIdFor = new Map<string, string | null>()
@@ -591,31 +697,39 @@ export async function restoreBackup(backup: BackupModel, target: StorageBackend,
     if (known) { folderIdFor.set(lowerKey, known); continue }
     try {
       const parentId = path.length > 1 ? folderIdFor.get(parentKey) ?? null : null
-      const id = await withRetry(() => target.createFolder(path[path.length - 1], parentId, true), retries, sleep)
+      const id = await retry(() => target.createFolder(path[path.length - 1], parentId, true))
       idx.folderIds.set(key, id)
       folderIdFor.set(lowerKey, id)
       report.foldersCreated += 1
     } catch (error) {
+      const stop = fatalStopReason(error)
+      if (stop) { report.stopped = `Stopped before any diagram was restored. ${stop}`; return report }
       folderFailure.set(lowerKey, `Its folder “${path.join(' / ')}” could not be created (${errorMessage(error)}).`)
     }
   }
 
-  // 2. diagrams
-  const analysed = backup.diagrams.map(analyse)
+  // 2. diagrams (each one is parsed when its turn comes, so a big backup never blocks the screen for one long parse)
   const folderOf = (entry: BackupEntry): string | null => (entry.path.length === 0 ? null : folderIdFor.get(pathKey(entry.path.map((name) => name.toLowerCase()))) ?? null)
   const backupCount = new Map<string, number>()
-  for (const item of analysed) {
-    if ('refusal' in item) continue
-    const key = docKey(kind, folderOf(item.entry), item.entry.title)
+  for (const entry of backup.diagrams) {
+    const key = docKey(kind, folderOf(entry), entry.title)
     backupCount.set(key, (backupCount.get(key) ?? 0) + 1)
   }
   const used = new Map<string, number>()
-  const take = (folderId: string | null, title: string) => {
+  const claimed = new Set<string>()
+  const take = async (folderId: string | null, title: string, document?: InkPadDocument) => {
     const key = docKey(kind, folderId, title)
     const list = idx.docs.get(key) ?? []
     const taken = used.get(key) ?? 0
-    if (taken < list.length) { used.set(key, taken + 1); return { key, match: list[taken], ambiguous: list.length > 1 } }
-    return { key, match: null, ambiguous: false }
+    if (taken < list.length) { used.set(key, taken + 1); return { key, match: list[taken] as DocumentSummary | null, ambiguous: list.length > 1 } }
+    // A device folder names a second same-title diagram "Plan (2)": that file is this diagram when its content is the same.
+    if (document && kind === 'device') {
+      for (const candidate of idx.suffixed.get(key) ?? []) {
+        if (claimed.has(candidate.id)) continue
+        if (await sameContent(target, candidate, document)) { claimed.add(candidate.id); return { key, match: candidate as DocumentSummary | null, ambiguous: false } }
+      }
+    }
+    return { key, match: null as DocumentSummary | null, ambiguous: false }
   }
   const register = (key: string, summary: DocumentSummary) => {
     idx.docs.set(key, [...(idx.docs.get(key) ?? []), summary])
@@ -634,28 +748,72 @@ export async function restoreBackup(backup: BackupModel, target: StorageBackend,
   }
   const saveNew = async (document: InkPadDocument, folderId: string | null): Promise<string> => {
     let first = true
-    return withRetry(async () => {
+    return retry(async () => {
       if (!first) {
         const landed = await findLanded(folderId, document.title)
         if (landed) return landed
       }
       first = false
       return target.save(null, document, folderId)
-    }, retries, sleep)
+    })
+  }
+  /** The browser backend ignores a failed folder assignment on a new diagram; a restore checks afterwards and reports it. */
+  const checkFolder = async (id: string, folderId: string | null, title: string) => {
+    if (!folderId || !target.folderOf) return
+    try {
+      if ((await target.folderOf(id)) === folderId) return
+    } catch { /* reported below */ }
+    report.failed.push({ title, reason: 'It was restored, but could not be put into its folder: it is at the top level of the Library.' })
   }
   const star = async (id: string, entry: BackupEntry) => {
     if (!entry.starred) return
     if (target.setStarred) {
-      try { await withRetry(() => target.setStarred!(id, true), retries, sleep) } catch { report.starsFailed += 1 }
+      try { await retry(() => target.setStarred!(id, true)) } catch { report.starsFailed += 1 }
     } else report.starredIds.push(id)
   }
+  const keep = (entry: BackupEntry, reason: string | null) => {
+    report.skipped += 1
+    if (reason) report.notes.push({ title: entry.title, reason })
+  }
 
-  const total = analysed.length
+  /** 'overwrite-newer' for one matched diagram. Never writes unless every check passes and the copy of the current version is saved. */
+  const overwriteIfNewer = async (entry: BackupEntry, document: InkPadDocument, match: DocumentSummary, key: string, ambiguous: boolean, folderId: string | null) => {
+    if (protectedIds.has(match.id)) return keep(entry, OPEN_NOW_REASON)
+    if (ambiguous || (backupCount.get(key) ?? 0) !== 1) return keep(entry, 'Several diagrams share this name, so none was overwritten.')
+    if (!target.loadText) return keep(entry, 'This storage cannot show the current version first, so it was not overwritten.')
+    if (await target.hasPendingChanges?.(match.id)) return keep(entry, 'It has changes that have not reached Google Drive yet. Wait for them to upload, then restore again.')
+    const text = await retry(() => target.loadText!(match.id))
+    if (text === null) return keep(entry, 'It could not be found any more, so it was not overwritten.')
+    const parsed = parseDocument(text)
+    if (!parsed.ok || isLossyParse(parsed.document)) return keep(entry, 'Its current version cannot be fully read by this InkPad, so it was not overwritten.')
+    const theirs = parsed.document
+    if (sameDocument(theirs, document)) return keep(entry, null)
+    // each document's own updatedAt: a listing time is a file time on a device folder and a Drive time on Drive
+    const backupTime = timeOf(document.updatedAt)
+    const targetTime = timeOf(theirs.updatedAt)
+    if (backupTime === null || targetTime === null || backupTime <= targetTime) return keep(entry, null)
+    // the copy goes first: an interruption leaves a duplicate, never a loss, and a failed copy means no overwrite
+    const copyTitle = `${match.title || entry.title} (before restore)`
+    try {
+      const copyId = await saveNew({ ...theirs, title: copyTitle }, folderId)
+      register(docKey(kind, folderId, copyTitle), { id: copyId, title: copyTitle, updatedAt: theirs.updatedAt, itemCount: 0, folderId })
+      claimed.add(copyId)
+      report.safetyCopies += 1
+    } catch (error) {
+      return keep(entry, `A copy of the current version could not be saved first (${errorMessage(error)}), so it was not overwritten.`)
+    }
+    if (await target.hasPendingChanges?.(match.id)) return keep(entry, 'It changed while this was running. Restore again once it has saved.')
+    const id = await retry(() => target.save(match.id, { ...document, title: match.title || entry.title }, folderId))
+    report.overwritten += 1
+    await star(id, entry)
+  }
+
+  const total = backup.diagrams.length
   options.onProgress?.(0, total)
   for (let index = 0; index < total; index += 1) {
     if (options.isCancelled?.()) { report.cancelled = true; break }
-    const item = analysed[index]
-    const entry = item.entry
+    const entry = backup.diagrams[index]
+    const item = analyse(entry)
     try {
       if ('refusal' in item) {
         report.refused.push({ title: entry.title, reason: item.refusal })
@@ -664,34 +822,27 @@ export async function restoreBackup(backup: BackupModel, target: StorageBackend,
         const folderProblem = entry.path.length > 0 ? folderFailure.get(lowerKey) : undefined
         if (folderProblem) throw new Error(folderProblem)
         const folderId = folderOf(entry)
-        const { key, match, ambiguous } = take(folderId, entry.title)
         const document: InkPadDocument = { ...item.document, title: entry.title }
+        const { key, match, ambiguous } = await take(folderId, entry.title, document)
         if (!match) {
           const id = await saveNew(document, folderId)
           register(key, { id, title: entry.title, updatedAt: entry.updatedAt, itemCount: 0, folderId })
           report.created += 1
+          await checkFolder(id, folderId, entry.title)
           await star(id, entry)
         } else if (conflict === 'overwrite-newer') {
-          const backupTime = timeOf(entry.updatedAt)
-          const targetTime = timeOf(match.updatedAt)
-          const newer = backupTime !== null && (targetTime === null ? false : backupTime > targetTime)
-          if (newer && !ambiguous && (backupCount.get(key) ?? 0) === 1) {
-            // a Drive file is read fresh first so the backend knows its current version and keeps another device's edit as a copy
-            if (target.loadFresh) await target.loadFresh(match.id)
-            const id = await withRetry(() => target.save(match.id, { ...document, title: match.title || entry.title }, folderId), retries, sleep)
-            report.overwritten += 1
-            await star(id, entry)
-          } else report.skipped += 1
+          await overwriteIfNewer(entry, document, match, key, ambiguous, folderId)
         } else if (conflict === 'keep-both') {
           const copyTitle = `${entry.title} (restored)`
           // the very same diagram (from an earlier restore, or the one the backup was made from) is not copied again
           if (await sameContent(target, match, document)) { report.skipped += 1; await yieldNow(); options.onProgress?.(index + 1, total); continue }
-          const copy = take(folderId, copyTitle)
+          const copy = await take(folderId, copyTitle)
           if (copy.match) report.skipped += 1
           else {
             const id = await saveNew({ ...document, title: copyTitle }, folderId)
             register(copy.key, { id, title: copyTitle, updatedAt: entry.updatedAt, itemCount: 0, folderId })
             report.created += 1
+            await checkFolder(id, folderId, copyTitle)
             await star(id, entry)
           }
         } else {
@@ -700,6 +851,8 @@ export async function restoreBackup(backup: BackupModel, target: StorageBackend,
       }
     } catch (error) {
       report.failed.push({ title: entry.title, reason: errorMessage(error, 'Could not be saved.') })
+      const stop = fatalStopReason(error)
+      if (stop) { report.stopped = `Stopped after ${index} of ${total} diagrams; the rest were not tried. ${stop}`; break }
     }
     options.onProgress?.(index + 1, total)
     await yieldNow()

@@ -205,3 +205,18 @@ test('a star survives renaming and moving the diagram, and goes when the file is
   await store.remove(id)
   assert.equal(fake.files.has(id), false)
 })
+
+test('HTTP errors carry Retry-After and the 403 reason; hasPendingChanges follows the browser copy', async () => {
+  const limited = drive.createDriveBackend({
+    fetch: async () => new Response(JSON.stringify({ error: { errors: [{ reason: 'userRateLimitExceeded' }] } }), { status: 403, headers: { 'Retry-After': '7' } }),
+    getToken: async () => 'x',
+  })
+  await assert.rejects(() => limited.list(), (error) => error.status === 403 && error.reason === 'userRateLimitExceeded' && error.retryAfterMs === 7000)
+
+  const entries = new Map([['p', { id: 'p', text: '{}', modifiedTime: '', pending: true }], ['c', { id: 'c', text: '{}', modifiedTime: '', pending: false }]])
+  const cache = { get: async (id) => entries.get(id) ?? null, putText: async () => {}, setState: async () => {}, remove: async () => {}, getListing: async () => null, putListing: async () => {}, clear: async () => {} }
+  const store = drive.createDriveBackend({ fetch: async () => new Response('{}'), getToken: async () => 'x' }, { cache })
+  assert.equal(await store.hasPendingChanges('p'), true)
+  assert.equal(await store.hasPendingChanges('c'), false)
+  assert.equal(await store.hasPendingChanges('missing'), false)
+})

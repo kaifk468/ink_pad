@@ -16,7 +16,8 @@ export class ZipError extends Error {
 }
 
 const MAX_ZIP_BYTES = 0xffffffff
-const MAX_ENTRIES = 0xffff
+export const ZIP_MAX_ENTRIES = 0xffff
+const MAX_ENTRIES = ZIP_MAX_ENTRIES
 /** Largest single entry the reader will inflate or copy (guards against a hostile file that claims a huge size). */
 const MAX_ENTRY_BYTES = 512 * 1024 * 1024
 

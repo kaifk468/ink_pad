@@ -11,6 +11,8 @@ export type BackupJobResult = BackupReport & { fileName: string; savedTo: 'downl
 export type BackupApi = {
   storageKind: 'browser' | 'device' | 'drive'
   storageLabel: string
+  /** True while a backup or restore is running (a second one is refused). */
+  isBusy(): boolean
   /** The device folder or Google sign-in needs a tap before it can be used; restoring into it waits. */
   locked: boolean
   folderSupported: boolean
@@ -32,7 +34,15 @@ type Deps = {
   addLocalStars: (ids: string[]) => void
   refreshLibrary: () => Promise<void>
   onBackedUp: () => void
+  /** One job at a time: a ref that lives as long as the screen (this object is rebuilt on every render). */
+  jobLock?: { current: boolean }
+  /** Saves the open diagram (and its safety copy) now, so a restore never races its autosave. */
+  flushOpenDiagram?: () => Promise<void>
+  /** The diagram open on the canvas (null when none), in the storage in use. */
+  getOpenDocumentId?: () => string | null
 }
+
+export const JOB_RUNNING_MESSAGE = 'A backup or restore is already running. Wait for it to finish.'
 
 type PickerWindow = { showDirectoryPicker?: (options: { mode: 'read' | 'readwrite' }) => Promise<DirHandle> }
 
@@ -86,15 +96,29 @@ export function directoryReader(root: DirHandle): BackupFolderReader {
 }
 
 export function createBackupApi(deps: Deps): BackupApi {
+  const lock = deps.jobLock ?? { current: false }
+  /** Runs one backup or restore at a time; a second one throws instead of starting. */
+  const exclusive = async <T,>(work: () => Promise<T>): Promise<T> => {
+    if (lock.current) throw new Error(JOB_RUNNING_MESSAGE)
+    lock.current = true
+    try { return await work() } finally { lock.current = false }
+  }
   const backendFor = (target: RestoreTarget): StorageBackend => (target === 'browser' && deps.storageKind !== 'browser' ? createBrowserBackend() : deps.getBackend())
   const sourceLabel = deps.storageLabel
+  /** "Last backup" is only recorded for a backup that has every diagram; a partial one must not say the library is safe. */
+  const noteBackup = (report: BackupReport, kind: string, store: Storage | null) => {
+    if (report.failed.length > 0) return
+    writeLastBackup(store, kind, new Date())
+    deps.onBackedUp()
+  }
   return {
     storageKind: deps.storageKind,
     storageLabel: deps.storageLabel,
+    isBusy: () => lock.current,
     locked: deps.locked,
     folderSupported: deps.folderSupported,
 
-    async runBackup(mode, onProgress, isCancelled) {
+    runBackup: (mode, onProgress, isCancelled) => exclusive(async () => {
       // the storage in use when the job starts is the one that is backed up, even if it is switched meanwhile
       const backend = deps.getBackend()
       const options = { starredIds: deps.getStarredIds(), onProgress, isCancelled, sourceLabel }
@@ -107,17 +131,15 @@ export function createBackupApi(deps: Deps): BackupApi {
         const folderName = uniqueBackupFolderName(new Date(), taken)
         const root = await parent.getDirectoryHandle(folderName, { create: true })
         const report = await backupToFolder(backend, directoryWriter(root), options)
-        writeLastBackup(store, backend.kind, new Date())
-        deps.onBackedUp()
+        noteBackup(report, backend.kind, store)
         return { ...report, fileName: folderName, savedTo: 'folder', folderName: `${parent.name}/${folderName}` }
       }
       const { bytes, report } = await createBackup(backend, options)
       const fileName = backupFileName()
       downloadBlob(new Blob([bytes as BlobPart], { type: 'application/zip' }), fileName)
-      writeLastBackup(store, backend.kind, new Date())
-      deps.onBackedUp()
+      noteBackup(report, backend.kind, store)
       return { ...report, fileName, savedTo: 'download' }
-    },
+    }),
 
     async readFile(file) {
       if (!file.name.toLowerCase().endsWith(BACKUP_EXTENSION) && !file.name.toLowerCase().endsWith('.zip')) {
@@ -133,12 +155,16 @@ export function createBackupApi(deps: Deps): BackupApi {
 
     plan: (backup, target) => planRestore(backup, backendFor(target)),
 
-    async restore(backup, target, conflict, onProgress, isCancelled) {
+    restore: (backup, target, conflict, onProgress, isCancelled) => exclusive(async () => {
       const backend = backendFor(target)
-      const report = await restoreBackup(backup, backend, { conflict, onProgress, isCancelled })
+      // the open diagram is saved first, and is never overwritten (it autosaves; a restore would race it)
+      const inUse = backend === deps.getBackend()
+      if (inUse) await deps.flushOpenDiagram?.()
+      const openId = inUse ? deps.getOpenDocumentId?.() ?? null : null
+      const report = await restoreBackup(backup, backend, { conflict, onProgress, isCancelled, protectedIds: openId ? [openId] : [] })
       if (report.starredIds.length > 0) deps.addLocalStars(report.starredIds)
       await deps.refreshLibrary()
       return report
-    },
+    }),
   }
 }

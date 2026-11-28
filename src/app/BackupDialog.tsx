@@ -195,6 +195,7 @@ export function BackupDialog({ mode, api, onClose }: Props) {
               {backupResult.savedTo === 'folder' ? <> to <strong>{backupResult.folderName}</strong></> : <> as <strong>{backupResult.fileName}</strong></>}.
             </p>
             <p className="file-panel-hint">{backupResult.verified ? 'The saved copy was read back and checked.' : 'The folder could not be read back for a check, so open it once to be sure.'}{backupResult.savedTo === 'download' ? ' Keep the file somewhere safe, away from this device if you can.' : ''}</p>
+            {backupResult.failed.length > 0 && <p className="file-panel-notice" role="alert">This backup is missing diagrams, so “Last backup” was not updated. Fix the problem and back up again.</p>}
             <IssueList title={`${plural(backupResult.failed.length, 'diagram')} could not be read and are not in the backup`} items={backupResult.failed} />
             <IssueList title="Kept as they are (this InkPad cannot fully read them)" items={backupResult.keptAsIs} />
             <div className="file-panel-actions"><button type="button" className="file-panel-primary" onClick={onClose}>Done</button></div>
@@ -206,8 +207,11 @@ export function BackupDialog({ mode, api, onClose }: Props) {
             <p className="storage-current" role="status">
               {restoreResult.cancelled ? 'Stopped. ' : ''}Restored into {targetLabel}: <strong>{restoreResult.created}</strong> added{restoreResult.overwritten > 0 ? <>, <strong>{restoreResult.overwritten}</strong> replaced by the newer backup</> : null}, <strong>{restoreResult.skipped}</strong> left as they were{restoreResult.foldersCreated > 0 ? `, ${plural(restoreResult.foldersCreated, 'folder')} created` : ''}.
             </p>
+            {restoreResult.stopped && <p className="file-panel-notice" role="alert">{restoreResult.stopped}</p>}
+            {restoreResult.safetyCopies > 0 && <p className="file-panel-hint">{plural(restoreResult.safetyCopies, 'copy')} of the replaced versions were kept as “… (before restore)”.</p>}
             {restoreResult.starsFailed > 0 && <p className="file-panel-hint">{plural(restoreResult.starsFailed, 'star')} could not be set; star them again by hand.</p>}
             <IssueList title={`${plural(restoreResult.failed.length, 'diagram')} could not be saved`} items={restoreResult.failed} />
+            <IssueList title="Left as they were, on purpose" items={restoreResult.notes} />
             <IssueList title="Not restored (they stay in the backup)" items={restoreResult.refused} />
             <IssueList title="Damaged in the backup" items={restoreResult.damaged} />
             <div className="file-panel-actions"><button type="button" className="file-panel-primary" onClick={onClose}>Done</button></div>

@@ -363,7 +363,8 @@ test('overwrite-newer replaces only when the backup is strictly newer', async ()
   assert.equal(target.docs.get(sameId).text, sameText)
   assert.equal(target.docs.get(newerId).text, newerText, 'a newer target is never overwritten')
   assert.equal(parseDocument(target.docs.get(oldId).text).document.updatedAt, '2026-07-01T10:00:00.000Z')
-  assert.equal(target.docs.size, 3)
+  assert.equal(target.docs.size, 4, 'the replaced version is kept as a "(before restore)" copy')
+  assert.equal(result.safetyCopies, 1)
   const again = await lib.restoreBackup(backup, target, { ...quick, conflict: 'overwrite-newer' })
   assert.equal(again.overwritten, 0)
 })
@@ -400,7 +401,7 @@ test('a failing save is retried with back-off, then succeeds', async () => {
   const target = fakeBackend()
   target.failSave('Flaky', 2)
   const waits = []
-  const result = await lib.restoreBackup(backup, target, { yield: noWait, sleep: async (ms) => { waits.push(ms) } })
+  const result = await lib.restoreBackup(backup, target, { yield: noWait, random: () => 1, sleep: async (ms) => { waits.push(ms) } })
   assert.equal(result.created, 2)
   assert.equal(result.failed.length, 0)
   assert.deepEqual(waits, [400, 800])
@@ -582,4 +583,323 @@ test('cancelling a backup writes nothing and a restore stops cleanly', async () 
   const result = await lib.restoreBackup(backup, target, { ...quick, isCancelled: () => true })
   assert.equal(result.cancelled, true)
   assert.equal(target.docs.size, 0)
+})
+
+// --- data-safety review fixes ---------------------------------------------------------------------------------------------
+
+const backupOf = async (source) => read((await lib.createBackup(source, quick)).bytes)
+
+test('overwrite-newer compares the documents own updatedAt, never the listing times', async () => {
+  const source = fakeBackend()
+  source.seed('Disagree A', null, '2026-01-01T00:00:00.000Z', makeText('Disagree A', '2026-07-01T10:00:00.000Z'))
+  source.seed('Disagree B', null, '2026-12-01T00:00:00.000Z', makeText('Disagree B', '2026-02-01T10:00:00.000Z'))
+  const backup = await backupOf(source)
+  const target = fakeBackend()
+  // A: the listing says the target is NEWER (a device file time) but the document itself is older -> overwrite (after a copy)
+  const a = target.seed('Disagree A', null, '2026-12-31T00:00:00.000Z', makeText('Disagree A', '2026-03-01T10:00:00.000Z', { createdAt: '2025-01-01T00:00:00.000Z' }))
+  // B: the listing says the target is older but the document itself is newer -> untouched
+  const b = target.seed('Disagree B', null, '2026-01-01T00:00:00.000Z', makeText('Disagree B', '2026-09-01T10:00:00.000Z', { createdAt: '2025-01-01T00:00:00.000Z' }))
+  const oldA = target.docs.get(a).text
+  const textB = target.docs.get(b).text
+  const result = await lib.restoreBackup(backup, target, { ...quick, conflict: 'overwrite-newer' })
+  assert.equal(result.overwritten, 1)
+  assert.equal(target.docs.get(b).text, textB)
+  assert.equal(parseDocument(target.docs.get(a).text).document.updatedAt, '2026-07-01T10:00:00.000Z')
+  const copy = [...target.docs.values()].find((d) => d.title === 'Disagree A (before restore)')
+  assert.ok(copy, 'the replaced version is saved as a copy first')
+  assert.equal(parseDocument(copy.text).document.updatedAt, parseDocument(oldA).document.updatedAt)
+  assert.deepEqual(target.calls.filter((c) => c[0] === 'save').map((c) => c[2]), ['Disagree A (before restore)', 'Disagree A'], 'the copy is written before the overwrite')
+  const again = await lib.restoreBackup(backup, target, { ...quick, conflict: 'overwrite-newer' })
+  assert.equal(again.overwritten, 0)
+  assert.equal(target.docs.size, 3)
+})
+
+test('overwrite-newer skips a diagram with changes still waiting to upload', async () => {
+  const source = fakeBackend()
+  source.seed('Pending', null, '2026-07-01T10:00:00.000Z')
+  const backup = await backupOf(source)
+  const target = fakeBackend('drive')
+  const id = target.seed('Pending', null, '2026-01-01T00:00:00.000Z', makeText('Pending', '2026-01-01T10:00:00.000Z'))
+  target.hasPendingChanges = async (x) => x === id
+  const before = target.docs.get(id).text
+  const result = await lib.restoreBackup(backup, target, { ...quick, conflict: 'overwrite-newer' })
+  assert.equal(result.overwritten, 0)
+  assert.equal(result.skipped, 1)
+  assert.match(result.notes[0].reason, /not reached Google Drive/)
+  assert.equal(target.docs.get(id).text, before)
+  assert.equal(target.docs.size, 1)
+})
+
+test('overwrite-newer does not overwrite when the safety copy cannot be saved', async () => {
+  const source = fakeBackend()
+  source.seed('Guarded', null, '2026-07-01T10:00:00.000Z')
+  const backup = await backupOf(source)
+  const target = fakeBackend()
+  const id = target.seed('Guarded', null, '2026-01-01T00:00:00.000Z', makeText('Guarded', '2026-01-01T10:00:00.000Z'))
+  target.failSave('Guarded (before restore)', 99)
+  const before = target.docs.get(id).text
+  const result = await lib.restoreBackup(backup, target, { ...quick, conflict: 'overwrite-newer' })
+  assert.equal(result.overwritten, 0)
+  assert.equal(result.skipped, 1)
+  assert.match(result.notes[0].reason, /copy of the current version could not be saved/)
+  assert.equal(target.docs.get(id).text, before)
+  assert.ok(!target.calls.some((c) => c[0] === 'save' && c[1] === id), 'the target diagram was never written')
+})
+
+test('overwrite-newer never touches the open diagram', async () => {
+  const source = fakeBackend()
+  source.seed('Open one', null, '2026-07-01T10:00:00.000Z')
+  const backup = await backupOf(source)
+  const target = fakeBackend()
+  const id = target.seed('Open one', null, '2026-01-01T00:00:00.000Z', makeText('Open one', '2026-01-01T10:00:00.000Z'))
+  const result = await lib.restoreBackup(backup, target, { ...quick, conflict: 'overwrite-newer', protectedIds: [id] })
+  assert.equal(result.overwritten, 0)
+  assert.equal(result.notes[0].reason, 'Open now — close it and restore again')
+  assert.equal(target.docs.size, 1)
+})
+
+test('device backup includes unparseable, newer-version and very deep files; the Library list ignores them', async () => {
+  const root = memoryDir()
+  const device = createDeviceBackend(root)
+  await device.save(null, parseDocument(makeText('Fine')).document, null)
+  const broken = await root.getFileHandle('Broken.inkpad', { create: true })
+  broken.content = '{ not json'
+  const future = JSON.stringify({ format: 'inkpad-document', version: 99, title: 'Future', items: [], secret: 'keep me' })
+  const newer = await root.getFileHandle('Future.inkpad', { create: true })
+  newer.content = future
+  let dir = root
+  for (let i = 0; i < 12; i += 1) dir = await dir.getDirectoryHandle(`d${i}`, { create: true })
+  const deep = await dir.getFileHandle('Deep.inkpad', { create: true })
+  deep.content = makeText('Deep')
+  const library = await device.list()
+  assert.deepEqual(library.documents.map((d) => d.title), ['Fine'])
+  const { bytes, report } = await lib.createBackup(device, quick)
+  assert.equal(report.failed.length, 0)
+  assert.equal(report.diagrams, 4)
+  assert.deepEqual(report.keptAsIs.map((k) => k.title).sort(), ['Broken', 'Future'])
+  const zip = openZip(bytes)
+  assert.equal(await zip.readText('diagrams/Broken.inkpad'), '{ not json')
+  assert.equal(await zip.readText('diagrams/Future.inkpad'), future)
+  assert.ok(zip.entries.some((e) => e.name.endsWith('/Deep.inkpad')), 'the depth limit does not apply to a backup')
+})
+
+test('device backup lists a file it could not read as failed', async () => {
+  const root = memoryDir()
+  const device = createDeviceBackend(root)
+  await device.save(null, parseDocument(makeText('Fine')).document, null)
+  const locked = await root.getFileHandle('Locked.inkpad', { create: true })
+  locked.getFile = async () => { throw new Error('permission denied') }
+  const { report } = await lib.createBackup(device, quick)
+  assert.equal(report.diagrams, 1)
+  assert.equal(report.failed.length, 1)
+  assert.equal(report.failed[0].title, 'Locked')
+  assert.match(report.failed[0].reason, /permission denied/)
+})
+
+test('device restore is idempotent with " (n)" file names (same-title diagrams, hidden same-name file)', async () => {
+  const source = fakeBackend()
+  source.seed('Plan', null, '2026-05-01T10:00:00.000Z', makeText('Plan', '2026-05-01T10:00:00.000Z', { createdAt: '2026-01-01T00:00:00.000Z' }))
+  source.seed('Plan', null, '2026-05-02T10:00:00.000Z', makeText('Plan', '2026-05-02T10:00:00.000Z', { createdAt: '2026-01-02T00:00:00.000Z' }))
+  source.seed('Hidden')
+  const backup = await backupOf(source)
+  const root = memoryDir()
+  const hidden = await root.getFileHandle('Hidden.inkpad', { create: true })
+  hidden.content = '{"future":true}'
+  const device = createDeviceBackend(root)
+  const first = await lib.restoreBackup(backup, device, quick)
+  assert.equal(first.created, 3)
+  assert.ok(root.store.has('Plan (2).inkpad') && root.store.has('Hidden (2).inkpad'))
+  const files = [...root.store.keys()].sort()
+  for (const rule of ['skip', 'keep-both', 'overwrite-newer']) {
+    const again = await lib.restoreBackup(backup, device, { ...quick, conflict: rule })
+    assert.equal(again.created, 0, `${rule}: nothing added the second time`)
+    assert.deepEqual([...root.store.keys()].sort(), files)
+  }
+  const plan = await lib.planRestore(backup, device)
+  assert.equal(plan.toAdd, 0)
+  assert.equal(hidden.content, '{"future":true}')
+})
+
+test('a device " (n)" file with different content is not mistaken for the backup diagram', async () => {
+  const source = fakeBackend()
+  source.seed('Plan')
+  const backup = await backupOf(source)
+  const root = memoryDir()
+  const device = createDeviceBackend(root)
+  const other = await root.getFileHandle('Plan (2).inkpad', { create: true })
+  other.content = makeText('Plan (2)', '2026-02-02T00:00:00.000Z', { createdAt: '2020-01-01T00:00:00.000Z' })
+  const result = await lib.restoreBackup(backup, device, quick)
+  assert.equal(result.created, 1)
+})
+
+test('zip folder names that differ only in case get their own zip folders', async () => {
+  const source = fakeBackend('drive')
+  const upper = source.seedFolder('Design')
+  const lower = source.seedFolder('design')
+  source.seed('Plan', upper)
+  source.seed('Plan', lower)
+  const { bytes } = await lib.createBackup(source, quick)
+  const names = openZip(bytes).entries.map((e) => e.name).sort()
+  const files = names.filter((n) => n.startsWith('diagrams/'))
+  assert.equal(files.length, 2)
+  assert.equal(new Set(files.map((n) => n.toLowerCase())).size, 2, 'unique case-insensitively')
+  assert.ok(files.some((n) => / \(2\)\/Plan\.inkpad$/.test(n)))
+  const backup = await read(bytes)
+  assert.deepEqual(backup.diagrams.map((d) => d.path.join('/')).sort(), ['Design', 'design'], 'the manifest keeps the real names')
+})
+
+test('blank titles and over-deep or over-long folder names are normalised so the backup reads back', async () => {
+  const source = fakeBackend()
+  let parent = null
+  for (let i = 0; i < 30; i += 1) parent = source.seedFolder(i === 3 ? '   ' : `L${i}`, parent)
+  source.seed('   ', parent)
+  const long = source.seedFolder('x'.repeat(400))
+  source.seed('Long folder', long)
+  const { bytes } = await lib.createBackup(source, quick)
+  const backup = await read(bytes)
+  assert.equal(backup.damaged.length, 0)
+  assert.equal(backup.diagrams.length, 2)
+  assert.ok(backup.diagrams.some((d) => d.title === 'Untitled diagram' && d.path.length === 24 && d.path[3] === 'Folder'))
+  assert.ok(backup.diagrams.some((d) => d.path[0].length === 300))
+})
+
+test('a library over the zip entry limit is refused before anything is read', async () => {
+  const source = fakeBackend()
+  let reads = 0
+  source.loadText = async () => { reads += 1; return null }
+  source.list = async () => ({ folders: [], documents: Array.from({ length: 65_535 }, (_, i) => ({ id: `x${i}`, title: `T${i}`, updatedAt: '2026-01-01T00:00:00.000Z', itemCount: 0, folderId: null })) })
+  await assert.rejects(() => lib.createBackup(source, quick), /Back up to a folder instead/)
+  assert.equal(reads, 0)
+})
+
+test('planRestore gives the event loop turns', async () => {
+  const source = fakeBackend()
+  for (let i = 0; i < 60; i += 1) source.seed(`Doc ${i}`)
+  const backup = await backupOf(source)
+  let yields = 0
+  await lib.planRestore(backup, fakeBackend(), { yield: async () => { yields += 1 }, yieldEvery: 20 })
+  assert.equal(yields, 2)
+})
+
+test('an expired sign-in or a full device stops the run with a clear sentence', async () => {
+  const authError = Object.assign(new Error('Sign in to Google again to keep saving.'), { name: 'DriveAuthError' })
+  const source = fakeBackend('drive')
+  for (let i = 0; i < 4; i += 1) source.seed(`D${i}`)
+  let reads = 0
+  source.loadText = async () => { reads += 1; if (reads > 1) throw authError; return makeText('D0') }
+  await assert.rejects(() => lib.createBackup(source, quick), /Google sign-in has expired.*No backup file was written/)
+  assert.equal(reads, 2, 'the remaining diagrams are not tried')
+
+  const full = fakeBackend()
+  for (let i = 0; i < 4; i += 1) full.seed(`R${i}`)
+  const backup = await backupOf(full)
+  const target = fakeBackend()
+  const quota = Object.assign(new Error('full'), { name: 'QuotaExceededError' })
+  const realSave = target.save
+  let saves = 0
+  target.save = async (...args) => { saves += 1; if (saves > 1) throw quota; return realSave(...args) }
+  const result = await lib.restoreBackup(backup, target, quick)
+  assert.equal(result.created, 1)
+  assert.match(result.stopped, /out of storage space/)
+  assert.equal(saves, 2, 'no retry and no further diagrams after a full device')
+})
+
+test('retries: network errors, 429, 5xx and 403 rate limits yes; other 4xx no; Retry-After respected', async () => {
+  const source = fakeBackend()
+  source.seed('One')
+  const backup = await backupOf(source)
+  const attemptsFor = async (error) => {
+    const target = fakeBackend()
+    let attempts = 0
+    target.save = async () => { attempts += 1; throw error }
+    const waits = []
+    await lib.restoreBackup(backup, target, { yield: noWait, random: () => 1, sleep: async (ms) => { waits.push(ms) } })
+    return { attempts, waits }
+  }
+  assert.equal((await attemptsFor(new TypeError('Failed to fetch'))).attempts, 4)
+  assert.equal((await attemptsFor(Object.assign(new Error('x'), { status: 429 }))).attempts, 4)
+  assert.equal((await attemptsFor(Object.assign(new Error('x'), { status: 503 }))).attempts, 4)
+  assert.equal((await attemptsFor(Object.assign(new Error('x'), { status: 403, reason: 'userRateLimitExceeded' }))).attempts, 4)
+  assert.equal((await attemptsFor(Object.assign(new Error('x'), { status: 403, reason: 'forbidden' }))).attempts, 1)
+  assert.equal((await attemptsFor(Object.assign(new Error('x'), { status: 400 }))).attempts, 1)
+  assert.equal((await attemptsFor(Object.assign(new Error('x'), { status: 404 }))).attempts, 1)
+  assert.deepEqual((await attemptsFor(Object.assign(new Error('x'), { status: 429, retryAfterMs: 5000 }))).waits, [5000, 5000, 5000])
+  const capped = await attemptsFor(Object.assign(new Error('x'), { status: 500, retryAfterMs: 999_999 }))
+  assert.ok(capped.waits.every((w) => w <= 30_000))
+  const jitter = []
+  const flaky = fakeBackend()
+  flaky.save = async () => { throw new Error('net') }
+  await lib.restoreBackup(backup, flaky, { yield: noWait, random: () => 0, sleep: async (ms) => { jitter.push(ms) } })
+  assert.deepEqual(jitter, [200, 400, 800], 'jittered exponential back-off')
+})
+
+test('folder backup: files verified first, manifest last; a failure leaves INCOMPLETE.txt and no manifest', async () => {
+  const source = sampleLibrary()
+  const written = new Map()
+  const order = []
+  const writer = (failOn) => ({
+    async makeDir() {},
+    async writeFile(path, text) { order.push(path); written.set(path, text) },
+    async readText(path) { return path === failOn ? 'corrupted' : written.get(path) ?? null },
+  })
+  await assert.rejects(() => lib.backupToFolder(source, writer('diagrams/HLD/Cache layer.inkpad'), quick), /could not be read back/)
+  assert.ok(written.has('INCOMPLETE.txt'))
+  assert.ok(!written.has('manifest.json'))
+  written.clear(); order.length = 0
+  await assert.rejects(() => lib.backupToFolder(source, writer('manifest.json'), quick), /manifest.json could not be read back/)
+  assert.ok(written.has('INCOMPLETE.txt'))
+  written.clear(); order.length = 0
+  const ok = await lib.backupToFolder(source, writer(null), quick)
+  assert.equal(ok.verified, true)
+  assert.equal(order.at(-1), 'manifest.json')
+  assert.ok(!written.has('INCOMPLETE.txt'))
+})
+
+test('a restore into a browser target reports a folder assignment that did not hold', async () => {
+  const source = fakeBackend()
+  const f = source.seedFolder('Work')
+  source.seed('Task', f)
+  const backup = await backupOf(source)
+  const target = fakeBackend('browser')
+  target.folderOf = async () => null // the browser backend swallowed the failed folder write
+  const result = await lib.restoreBackup(backup, target, quick)
+  assert.equal(result.created, 1)
+  assert.equal(result.failed.length, 1)
+  assert.match(result.failed[0].reason, /could not be put into its folder/)
+  const good = fakeBackend('browser')
+  good.folderOf = async (id) => good.docs.get(id).folderId
+  const ok = await lib.restoreBackup(backup, good, quick)
+  assert.equal(ok.failed.length, 0)
+})
+
+test('a backup or restore refuses to start while another job runs; the open diagram is flushed and protected', async () => {
+  const { createBackupApi, JOB_RUNNING_MESSAGE } = await loadModule('app/backupActions.ts')
+  const source = fakeBackend()
+  const openId = source.seed('Open one', null, '2026-01-01T00:00:00.000Z', makeText('Open one', '2026-01-01T10:00:00.000Z'))
+  const other = fakeBackend()
+  other.seed('Open one', null, '2026-07-01T10:00:00.000Z')
+  const backup = await backupOf(other)
+  const events = []
+  let release
+  const gate = new Promise((resolve) => { release = resolve })
+  const realSave = source.save
+  source.save = async (...args) => { events.push('save'); await gate; return realSave(...args) }
+  const lock = { current: false }
+  const api = createBackupApi({
+    storageKind: 'browser', storageLabel: 'Browser', locked: false, folderSupported: false,
+    getBackend: () => source, getStarredIds: () => [], addLocalStars: () => {}, refreshLibrary: async () => {}, onBackedUp: () => {},
+    jobLock: lock, flushOpenDiagram: async () => { events.push('flush') }, getOpenDocumentId: () => openId,
+  })
+  const bigBackup = { ...backup, diagrams: [...backup.diagrams, { ...backup.diagrams[0], title: 'Fresh 2', file: 'diagrams/Fresh 2.inkpad' }] }
+  const running = api.restore(bigBackup, 'current', 'overwrite-newer', () => {}, () => false)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.equal(api.isBusy(), true)
+  await assert.rejects(() => api.restore(backup, 'current', 'skip', () => {}, () => false), new RegExp(JOB_RUNNING_MESSAGE))
+  await assert.rejects(() => api.runBackup('download', () => {}, () => false), new RegExp(JOB_RUNNING_MESSAGE))
+  release()
+  const result = await running
+  assert.equal(api.isBusy(), false)
+  assert.equal(events[0], 'flush', 'the open diagram is flushed before the restore starts')
+  assert.equal(result.notes.some((n) => n.reason === 'Open now — close it and restore again'), true)
+  assert.equal(source.docs.get(openId).updatedAt, '2026-01-01T00:00:00.000Z', 'the open diagram was not overwritten')
 })

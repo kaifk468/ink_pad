@@ -6216,8 +6216,8 @@ function App() {
     ...(newShapeStyle ? [{ id: 'style:reset-default', label: 'Reset default shape style', group: 'Edit', keywords: 'default style new shapes normal clear', run: () => { resetDefaultShapeStyle() } }] : []),
     { id: 'export:mermaid-copy', label: 'Copy as Mermaid', group: 'Export', keywords: 'flowchart diagram text copy markdown', run: copyMermaid },
     { id: 'export:outline-download', label: 'Download outline (.md)', group: 'Export', keywords: 'markdown text summary file', run: downloadOutline },
-    { id: 'storage:backup', label: 'Back up library', group: 'Export', keywords: 'backup save everything folders diagrams zip download safety copy', run: () => setBackupDialog('backup-download') },
-    { id: 'storage:restore', label: 'Restore from backup', group: 'Export', keywords: 'restore backup import library rebuild recover inkpadbackup', run: () => setBackupDialog('restore-file') },
+    { id: 'storage:backup', label: 'Back up library', group: 'Export', keywords: 'backup save everything folders diagrams zip download safety copy', run: () => { if (!backupApi.isBusy()) setBackupDialog('backup-download') } },
+    { id: 'storage:restore', label: 'Restore from backup', group: 'Export', keywords: 'restore backup import library rebuild recover inkpadbackup', run: () => { if (!backupApi.isBusy()) setBackupDialog('restore-file') } },
     { id: 'export:notebooklm', label: 'Export for NotebookLM', group: 'Export', keywords: 'notebook lm google', run: () => void exportToNotebookLm() },
     ...(inputMode === 'desktop' ? [{ id: 'setting:grid-snap', label: gridSnap ? 'Snap to grid: off' : 'Snap to grid: on', group: 'Settings', keywords: 'snap grid align dots', run: () => updateGridSnap(!gridSnapRef.current) }] : []),
     ...(inputMode === 'desktop' ? [
@@ -6370,7 +6370,7 @@ function App() {
     goToFindMatch(matches[next])
   }
   // A panel, dialog or text editor is open: shortcuts and Desktop paste leave the canvas alone.
-  const overlayOpen = (): boolean => paletteOpenRef.current || shortcutHelpOpen || templateChooserOpen || logoDialogOpen || mermaidOpen || pageOverviewOpen || filePanelOpen || storagePanelOpen || libraryOpen || performanceDiagnosticsOpen || Boolean(textEditor) || textEditorRef.current !== null || Boolean(classBoxEditor)
+  const overlayOpen = (): boolean => paletteOpenRef.current || shortcutHelpOpen || templateChooserOpen || logoDialogOpen || mermaidOpen || pageOverviewOpen || filePanelOpen || storagePanelOpen || libraryOpen || performanceDiagnosticsOpen || backupDialog !== null || Boolean(textEditor) || textEditorRef.current !== null || Boolean(classBoxEditor)
   const editingBlocksCanvas = (): boolean => overlayOpen() || Boolean(codeEditor && liveCodeEditor())
   const canvasGestureActive = (): boolean => activePointerRef.current !== null || activeConnectorRef.current !== null || activeDragRef.current !== null || activeResizeRef.current !== null || activeRotateRef.current !== null || activeEndpointRef.current !== null || activeDividerRef.current !== null || activeLassoRef.current !== null || lassoDragRef.current !== null || textTapRef.current !== null || classTapRef.current !== null || activeObjectEraserRef.current !== null || minimapDragPointerRef.current !== null || umlToolboxDragRef.current !== null || mousePanRef.current !== null || activeQuickRef.current !== null
   // Shared by the keyboard commands and the Desktop paste event: an overlay or editor, an open context menu, any canvas gesture or marquee, or fingers down.
@@ -7023,7 +7023,7 @@ function App() {
         onUseBrowserStorage={() => void useBrowserStorage()}
         onCopyBrowserHere={() => void copyBrowserToDevice()}
         lastBackupLine={lastBackupLine}
-        onOpenBackup={(mode) => setBackupDialog(mode)}
+        onOpenBackup={(mode) => { if (!backupApi.isBusy()) setBackupDialog(mode) }}
       />}
       {backupDialog && <BackupDialog key={backupDialog} mode={backupDialog} api={backupApi} onClose={() => setBackupDialog(null)} />}
       {libraryOpen && <HomeScreen

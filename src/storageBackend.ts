@@ -11,9 +11,16 @@ import { canMoveFolder, cleanFolderName, folderAndDescendantIds, folderMoveRefus
  * opaque strings (a random id in the browser, a relative path such as "LLD/Payments/Order.inkpad"
  * on a device folder), and a folder's parentId is the id of the folder that contains it.
  */
+export type UnlistedFile = DocumentSummary & { unreadable?: string }
+
 export type StorageBackend = {
   kind: 'browser' | 'device' | 'drive'
-  list(): Promise<{ documents: DocumentSummary[]; folders: FolderRecord[] }>
+  /**
+   * `complete` (backups) asks for everything the storage holds: a device folder then scans without its usual depth limit.
+   * `unlisted` (device folders only) holds the .inkpad files list() could not show (unreadable, unparseable, from a newer InkPad);
+   * the Library ignores them, backups keep them as they are. `unreadable` carries the reason when the file could not even be read.
+   */
+  list(options?: { complete?: boolean }): Promise<{ documents: DocumentSummary[]; folders: FolderRecord[]; unlisted?: UnlistedFile[] }>
   /**
    * Opens a diagram. A backend that keeps a browser copy (Google Drive) may return that copy straight away and then
    * check for a newer version in the background; if there is one it calls onFresher with it (return false when it was not used).
@@ -26,10 +33,17 @@ export type StorageBackend = {
    * Unlike load() it does not parse, so a diagram from a newer InkPad or with unreadable parts is still returned whole.
    */
   loadText?(id: string): Promise<string | null>
+  /**
+   * Only on Google Drive: true when the diagram has an edit in this browser that has not reached Drive yet.
+   * A restore never overwrites such a diagram.
+   */
+  hasPendingChanges?(id: string): Promise<boolean> | boolean
   /** The folder and diagram list from the last time it was fetched, for showing something instantly while the new one loads. */
   listCached?(): Promise<{ documents: DocumentSummary[]; folders: FolderRecord[] } | null>
   /** Saves a diagram. id null = new diagram in folderId. Returns the id, which can change when the title or location changes. */
   save(id: string | null, document: InkPadDocument, folderId: string | null): Promise<string>
+  /** Browser storage only: which folder a diagram is in (null = top level, undefined = unknown diagram). Lets a restore check that its folder assignment held. */
+  folderOf?(id: string): Promise<string | null | undefined>
   remove(id: string): Promise<void>
   /** Moves a diagram to another folder (null = top level). Returns its id afterwards. */
   move(id: string, folderId: string | null): Promise<string>
@@ -107,6 +121,9 @@ export function createBrowserBackend(): StorageBackend {
         try { await setDocumentFolder(target, folderId) } catch { /* stays at the top level */ }
       }
       return target
+    },
+    async folderOf(id) {
+      return (await listStoredDocuments()).find((entry) => entry.id === id)?.folderId
     },
     remove: deleteStoredDocument,
     async move(id, folderId) {
