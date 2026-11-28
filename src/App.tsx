@@ -128,7 +128,7 @@ import { TEXT_FONT_SIZES, TEXT_FONT_SIZES_DESKTOP, setTextAlign, keepAlignAnchor
 import { loadTextFont } from './textFonts'
 import type { TextAlign, TextFontId } from './canvasModel'
 import { useDocuments } from './app/useDocuments'
-import { newDiagramUsesHandFont } from './newDiagramChoice'
+import { newDiagramUsesHandFont, rememberedNewDiagramOptions } from './newDiagramChoice'
 import { SHAPE_RECOGNITION_HOLD_MS, recognizeClosedShapeOnHold, recognizeClosedShapeStroke } from './shapeRecognition'
 import { DEFAULT_ZOOM, INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM, SHEET_HEIGHT, SHEET_MIN_HEIGHT, SHEET_WIDTH, centerViewportOnPoint, nextSheetHeight, normalizeSheetHeight, sheetBoundsFor, workspaceBoundsFor, clampPointToBounds, clampTranslationToBounds, clampViewportToSheet, clampViewportToStack, rubberBandViewportStack, panViewport, rubberBandViewport, DESK_MARGIN_PX, getCoverScale, getInitialViewport, clipSegmentToBounds, fitViewportToBounds, fitViewportToBoundsInset, fitWidthViewport, DESKTOP_FIT_INSETS, getMinimapGeometry, isPointWithinBounds, minimapToCanvasPoint, type MinimapGeometry, type ViewBounds, type StackSpan, type Viewport, screenToCanvasPoint } from './viewport'
 import { activeSwitchShift, pageBreakLabel, pageBreakLabelColor, pageIndexAtY, pageOffsetY, pagePillText, sameStackKey, stackBounds, stackSheetPages, stackStride, visibleStackPages, type StackKey } from './pageStack'
@@ -6569,6 +6569,12 @@ function App() {
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
   }, [])
+  // Ctrl+N and the File panel "New": the choice remembered by the new-diagram chooser (none remembered = the older blank page).
+  const newFromRemembered = () => {
+    const options = rememberedNewDiagramOptions()
+    if (options && newDiagramUsesHandFont(options) && textFontId !== 'excalifont') setTextFontId('excalifont')
+    void newDiagram(options?.template, options)
+  }
   const keyActionsRef = useRef<(command: KeyCommand) => boolean>(() => false)
   keyActionsRef.current = (command) => {
     if (command.kind === 'library' && libraryOpen) return true // the Library is already open: only keep the browser's open dialog away
@@ -6604,6 +6610,7 @@ function App() {
       case 'undo': undo(); return true
       case 'redo': redo(); return true
       case 'library': toggleLibrary(); return true
+      case 'newDiagram': newFromRemembered(); return true
       case 'palette': openPalette(); return true
       case 'find': openFind(); return true
       case 'findReplace': openFind(true); return true
@@ -7273,7 +7280,7 @@ function App() {
         storage={storage}
         onClose={() => setFilePanelOpen(false)}
         onTitleChange={renameDiagram}
-        onNew={() => void newDiagram()}
+        onNew={() => newFromRemembered()}
         onExportDocument={exportDocumentFile}
         onImportFile={(file) => void importDocumentFile(file)}
         onCopyOutline={copyOutline}

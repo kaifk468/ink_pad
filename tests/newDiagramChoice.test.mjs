@@ -93,3 +93,19 @@ test('the options reach the document: useDocuments creates it with them and App 
   assert.match(app, /newDiagramIn\(folderId, template, options\)/)
   assert.match(app, /newDiagramUsesHandFont\(options\) && textFontId !== 'excalifont'\) setTextFontId\('excalifont'\)/)
 })
+
+test('round 14: remembered options for Ctrl+N and the File panel New', () => {
+  assert.equal(choice.rememberedNewDiagramOptions(mockStorage()), undefined)
+  assert.equal(choice.rememberedNewDiagramOptions({ getItem: () => { throw new Error('blocked') } }), undefined)
+  const storage = mockStorage()
+  choice.saveNewDiagramChoice({ style: 'sketch', dark: true, canvas: 'cornell', shade: 'green' }, storage)
+  const options = choice.rememberedNewDiagramOptions(storage)
+  assert.deepEqual(options, choice.newDiagramOptionsFor(choice.loadNewDiagramChoice(storage)))
+  assert.equal(options.sketchy, true)
+})
+
+test('round 14: Ctrl+N and File panel New pass the remembered choice into the new diagram', () => {
+  assert.match(app, /const newFromRemembered = \(\) => \{[\s\S]{0,300}rememberedNewDiagramOptions\(\)[\s\S]{0,300}void newDiagram\(options\?\.template, options\)/)
+  assert.match(app, /onNew=\{\(\) => newFromRemembered\(\)\}/)
+  assert.match(app, /case 'newDiagram': newFromRemembered\(\)/)
+})

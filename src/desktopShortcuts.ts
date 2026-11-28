@@ -30,6 +30,7 @@ export const DESKTOP_SHORTCUTS: readonly ShortcutEntry[] = [
   { group: 'Tools', label: 'Arrow', keys: 'A or 5', input: { key: 'a' } },
   { group: 'Tools', label: 'Line', keys: 'I or 6', input: { key: 'i' } },
   { group: 'Tools', label: 'Keep the tool after drawing (tool lock)', keys: 'Q', input: { key: 'q' } },
+  { group: 'Edit', label: 'New diagram (the board, theme, canvas and page size last chosen in the Library)', keys: 'Ctrl+N', input: { key: 'n', ...ctrl } },
   { group: 'Edit', label: 'Save now', keys: 'Ctrl+S', input: { key: 's', ...ctrl } },
   { group: 'Edit', label: 'Undo', keys: 'Ctrl+Z', input: { key: 'z', ...ctrl } },
   { group: 'Edit', label: 'Redo', keys: 'Ctrl+Y or Ctrl+Shift+Z', input: { key: 'y', ...ctrl } },

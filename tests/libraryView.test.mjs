@@ -79,5 +79,5 @@ test('choosing a canvas starts a diagram with that page style in the chosen fold
   assert.match(hook, /const newDiagramIn = async \(folderId: string \| null, template\?: DocumentPageTemplate, options\?: NewDiagramOptions\) => \{\s+await newDiagram\(template, options\)/)
   assert.match(hook, /template: template \?\? page\.template/)
   // the File dialog's New diagram keeps the current page style
-  assert.match(app, /onNew=\{\(\) => void newDiagram\(\)\}/)
+  assert.match(app, /onNew=\{\(\) => newFromRemembered\(\)\}/) // round 14: the remembered new-diagram choice
 })

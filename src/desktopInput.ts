@@ -245,6 +245,8 @@ export type KeyCommand =
   | { kind: 'undo' }
   | { kind: 'redo' }
   | { kind: 'library' }
+  /** Ctrl/Cmd+N: a new diagram from the remembered new-diagram choice. */
+  | { kind: 'newDiagram' }
   | { kind: 'saveNow' }
   /** Ctrl+S held down: only keeps the browser's Save page dialog away, never saves again. */
   | { kind: 'saveNowRepeat' }
@@ -345,6 +347,8 @@ export function keyCommand(event: KeyInput, mode: InputMode): KeyCommand | null 
     // Ctrl/Cmd+' toggles snap to grid. The physical key (Quote) or the character decides.
     if ((event.code === 'Quote' || key === "'") && !event.shiftKey) return event.repeat ? null : { kind: 'gridSnap' }
     if (key === 'o' && !event.shiftKey && !event.repeat) return { kind: 'library' }
+    // Ctrl/Cmd+N starts a new diagram (Chrome would open a new window; a tab cannot always stop that, an installed app can).
+    if (key === 'n' && !event.shiftKey && !event.altKey && !event.repeat) return { kind: 'newDiagram' }
     // Ctrl/Cmd+S saves now (Chrome would open its Save page dialog).
     if (key === 's' && !event.shiftKey) return { kind: event.repeat ? 'saveNowRepeat' : 'saveNow' }
     // Ctrl/Cmd+K opens the command palette (Chrome would focus its search bar).
@@ -908,7 +912,7 @@ export function captionLineCount(caption: string): number {
 }
 
 /** Commands whose browser default (Chrome's find bar for Ctrl+G, the open-file dialog, Ctrl+Alt shortcuts) is always cancelled in Desktop mode, even when the action does nothing. */
-export const ALWAYS_PREVENT_DEFAULT_COMMANDS: ReadonlySet<KeyCommand['kind']> = new Set(['group', 'ungroup', 'library', 'saveNow', 'saveNowRepeat', 'palette', 'find', 'findReplace', 'copyStyle', 'pasteStyle', 'walkLinked'])
+export const ALWAYS_PREVENT_DEFAULT_COMMANDS: ReadonlySet<KeyCommand['kind']> = new Set(['group', 'ungroup', 'library', 'newDiagram', 'saveNow', 'saveNowRepeat', 'palette', 'find', 'findReplace', 'copyStyle', 'pasteStyle', 'walkLinked'])
 export function alwaysPreventsDefault(command: KeyCommand, mode: InputMode): boolean {
   return mode === 'desktop' && ALWAYS_PREVENT_DEFAULT_COMMANDS.has(command.kind)
 }

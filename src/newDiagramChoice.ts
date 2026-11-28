@@ -78,3 +78,17 @@ export function newDiagramOptionsFor(choice: NewDiagramChoice): NewDiagramOption
 export function newDiagramUsesHandFont(options: Pick<NewDiagramOptions, 'board' | 'sketchy'> | undefined): boolean {
   return Boolean(options && (options.sketchy === true || isChalkBoard(options.board)))
 }
+
+/**
+ * What Ctrl+N and the File panel "New" create (round 14): the remembered chooser choice, or `undefined` when none was ever made
+ * (or storage is unreadable), which keeps the older default (a blank page like the open one). Nothing is copied from the open diagram.
+ */
+export function rememberedNewDiagramOptions(storage?: Pick<Storage, 'getItem'>): NewDiagramOptions | undefined {
+  try {
+    const stored = (storage ?? window.localStorage).getItem(STORAGE_KEY)
+    if (!stored) return undefined
+    return newDiagramOptionsFor(parseNewDiagramChoice(stored))
+  } catch {
+    return undefined
+  }
+}
