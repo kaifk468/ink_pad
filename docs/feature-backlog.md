@@ -840,3 +840,81 @@ Follow-ups:
 - Lane fitting is not applied to quick-create boxes, palette / template inserts, paste or resize.
 - Tablet: lane name fields, stepper and the slide ‹ › control need the device; chalk grain at tablet DPR and zoom.
 - Ctrl+N / File panel "New" still copy the current page style (not the chooser's remembered choice).
+
+## Round 13 — 2026-11-28 (branch desktop-20x) — pages focus starts
+
+Kaif's new focus: PAGES (page sizes / orientation, vertical scroll layout), a black chalkboard shade, collapsible menu sections and a Drive backup / restore. Pages are a multi-round change. **Round A (this round)**: page size model + picker + sheet-unit scaling + page-size exports + fit page; backup and restore; black chalk; collapsible menu. **Round B (next)**: vertical scroll layout (#337, in progress: design decided below, no code yet).
+
+### The current page model (recorded before changing it)
+- One sheet per page, all pages of a diagram share it. Width `SHEET_WIDTH` 2500 (constant, src/viewport.ts); height starts at 1500 (`SHEET_MIN_HEIGHT`) and grows in 500 steps up to 3000 (`nextSheetHeight`, src/sheetGrowth.ts) when ink ends within 200 units of the bottom; saved as `page.sheetHeight` (2000 / 2500 / 3000 only, never shrinks).
+- Workspace = sheet + 5% margin on each side (`workspaceBoundsFor`); every pointer point, move, paste, insert and resize is clamped to it (`workspaceBoundsRef` in App.tsx). The desk is the area outside; `clampViewportToSheet` / `rubberBandViewport` keep the sheet reachable with a desk margin in px.
+- Pages: up to 50 (`MAX_PAGES`, src/pages.ts), one at a time, page strip (src/app/PageControls.tsx) and page overview (PageOverview.tsx); each page holds its own items and undo history; page names optional.
+- Depends on the sheet size: sheet CSS layer (marks, chalk grain; `style={{ width: SHEET_WIDTH, height: sheetHeight }}` in App.tsx), minimap / page overview geometry, history-cache clip, sheet outline, Cornell (cue column 28% of 2500, header y 160, summary y 1200), lanes (rows split the first 1500 units and repeat, columns split 2500), Notebook margin x 160, ruled-line text, lane fitting, grid snap, `getInitialViewport` (top 1500 units), thumbnails / PNG / SVG / Copy as PNG (`getContentBounds(items, { width: SHEET_WIDTH, height })`), NotebookLM / Drive PDF (crop to content on white), Mermaid / Excalidraw (coordinates only), tidy layout bounds.
+- Touch: two-finger pinch zoom, three-finger pan, pen draws; no one-finger scroll.
+
+### Decisions (Kaif can reverse any of these)
+- **Page size is per diagram** (all pages share it, like the existing one-size-per-diagram rule, the canvas type and the board style). Per-page sizes would complicate the page strip, slides, minimap and the coming vertical scroll layout for little gain; it can be added later as an override.
+- **Units**: the current page keeps 2500 × 1500 (growing to 3000). Paper sizes use about 150 units per inch so pen and text sizes stay as they are: A4 1240 × 1754, A5 874 × 1240, US Letter 1275 × 1650, Wide (HLD) 3500 × 2000, Slide 16:9 1920 × 1080, Slide 4:3 1600 × 1200, Tall study page 1400 × 4200, Custom 600-5000 × 600-6000 (steps of 10). Paper sizes have a portrait / landscape choice (A4 / A5 / Letter default portrait, slides and Wide landscape).
+- **Only the current (default) page grows**. A chosen size is a fixed sheet, like paper.
+- **Never cut content**: when the chosen size is smaller than the content on any page, the sheet is kept large enough to hold the content (per axis, rounded up) and the picker says so ("Content is outside A4 — the page stays larger until you move it"). Nothing moves; coordinates are never rebased.
+- **Saved format** (additive, version unchanged): page `size` (word: 'a4' | 'a5' | 'letter' | 'wide' | 'slide' | 'slide43' | 'tall' | 'custom'; missing = today's page), page `orient` ('portrait' | 'landscape', written only when it differs from the size's default), page `width` / `height` (numbers, only with `size: 'custom'`). Unknown size words are kept and drawn as today's page; invalid values mark the parse lossy.
+- **Vertical scroll layout (round B)**: pages stacked in one column with a gap and a page-break line, each page keeping its own coordinates and items (a per-page y offset at draw and hit-test time only), rather than one tall growing sheet, because a stack keeps the page model, page strip, undo per page, slides and exports unchanged and a tall sheet would break the 3000 max height and the one-history-per-page model. Scrolling: mouse wheel / trackpad on the desktop; on the tablet three-finger pan as today (no one-finger scroll so the pen is never fought). Not built this round.
+- **Backup file**: `InkPad-backup-<date>.inkpadbackup`, a plain zip (stored, no compression; reader also accepts deflate where the browser has DecompressionStream) holding `manifest.json` (format 'inkpad-backup', version 1, date, source storage, counts, folder tree, per diagram: path, title, stars, updatedAt, original raw text kept) and one `.inkpad` file per diagram under its folder path. Readable by a person (rename to .zip), by older InkPad (the .inkpad files import one by one) and by newer InkPad (unknown manifest keys ignored).
+
+### User journeys walked (friction found)
+1. Interview prep on A4 notes: the page is a wide 2500 × 1500 board; printing or exporting for A4 crops or shrinks oddly; there is no portrait page.
+2. Presenting: a slide-shaped page is not possible, so present-mode pages do not match a 16:9 screen; content spills off the slide.
+3. Big HLD on the laptop: the page is too narrow for a wide system map; the page only grows down.
+4. Long study notes on the tablet: the page stops at 3000; the next page is a separate one (vertical scroll is round B).
+5. Switching tablet ↔ laptop: the page size has to look the same on both; the picker has to be on both.
+6. Starting a diagram: the new-diagram chooser has board and canvas but no page size.
+7. Exporting a multi-page diagram for print: the PDF is cropped to content, not page-sized.
+8. Chalkboard fans: only the green board; a black board is the classroom look Kaif asked for.
+9. The hamburger menu Board section is always fully open and pushes other rows off screen, especially on the tablet.
+10. Data safety: Drive data deleted or damaged = gone; no backup of the whole library and no way to rebuild it.
+
+### Candidates (problem · who/how often · benefit · risk · size · decision)
+| # | Idea | User problem | Who / how often | Benefit | Risk | Size | Decision |
+|---|---|---|---|---|---|---|---|
+| 326 | Page size model: per diagram size word, dynamic sheet width/height, bounds, minimap, sheet layer, exports, thumbnails (was #306) | Only one page shape | everyone printing / presenting, often | high | high (sheet size was global) | L | **picked** |
+| 327 | Page size picker with previews (menu Page section, tablet menu, palette, new-diagram chooser) | Size has no UI | everyone | high | low | M | **picked** |
+| 328 | Sheet-unit features scale with the page size (Cornell, lanes, notebook, ruled text, lane fit, marks in minimap / SVG) | Marks would sit in the wrong place on A4 | canvas-type users | high (correctness) | medium | M | **picked** (with #326) |
+| 329 | Never cut content when shrinking the page (keep larger + notice) | Fear of losing drawings | anyone switching size | high (safety) | low | S | **picked** (with #326) |
+| 330 | Fit page to screen (Shift+3 / palette / zoom menu) and slides fit the whole page on slide sizes | Finding the page edges, slides off-screen | everyone, often | medium-high | low | S | **picked** |
+| 331 | Page-sized PDF export (each page one PDF page at its paper size, full sheet, board or white) | Printing on A4 | print users, sometimes | medium-high | medium | M | **picked** |
+| 332 | Black chalkboard shade (Green / Black swatches inside Chalkboard) | Only a green board | Kaif, dark-board users | medium | low | S | **picked** |
+| 333 | Collapsible menu sections (Board, Page, Preferences) with summary, remembered per device | Menu too long | everyone, every menu open | medium | low | S-M | **picked** |
+| 334 | Back up library (zip + manifest, or folder on this device), progress, verify, report | Drive loss is unrecoverable | everyone with important diagrams | very high (safety) | low (read-only on source) | M | **picked** |
+| 335 | Restore from backup (preview, target storage, conflict rules, idempotent, report) | Rebuild lost data | rare but critical | very high | medium (writes) | M | **picked** |
+| 336 | Last backup reminder in the Storage panel | Forgetting to back up | everyone | medium | low | S | **picked** (with #334) |
+| 337 | Vertical scroll layout (stacked pages, wheel scroll, page breaks, culling) | Long notes split into pages | tablet note takers | high | high (render, hit test, viewport) | L | **in progress** (round B; design decided above) |
+| 338 | Page numbers and names on the page breaks (scroll view) | Orientation in long scroll | scroll users | medium | low | S | idea (round B) |
+| 339 | Export one PNG per page (zip) (was #325) | Share a deck | sometimes | medium | low (zip writer from #334) | S | idea (next; zip writer now exists) |
+| 340 | Slide frame guides on the default page (was #307) | Fit content to a slide | presenters | medium | low | S | idea (Slide size covers most of it) |
+| 341 | Templates per page size (A4 study sheet, slide title page) | Blank start | sometimes | low-medium | low | M | idea |
+| 342 | Move selection to another page (exists: moveToPage.ts) — page-size aware drop | Content off a smaller page | sometimes | low | low | S | idea |
+| 343 | Per-page size override | Mixed notebooks | rare | low | high (format, strip, scroll) | L | skipped (per diagram decided) |
+| 344 | Horizontal page scroll (pages side by side) | Like Samsung Notes horizontal | rare for diagrams | low | high | L | skipped (vertical first) |
+| 345 | Infinite board mode (was #314) | Huge boards | sometimes | medium | high | L | skipped (workspace bounds rule; Wide size covers it) |
+| 346 | Print dialog (window.print with page CSS) | Printing | rare | low | medium (browser differences) | M | skipped (page PDF does it) |
+| 347 | Slate blue chalk shade | More choice | rare | low | low | S | skipped (green + black is enough; contrast checks first) |
+| 348 | Automatic scheduled backup to a device folder | Forgetting | everyone | medium | medium (permissions, background) | M | idea (reminder first; no server upload ever) |
+| 349 | Backup a single folder | Partial backup | sometimes | low-medium | low | S | idea |
+| 350 | Restore preview diff per diagram (thumbnails) | Choosing what to restore | rare | low | medium | M | idea |
+| 351 | Ctrl+N / File panel "New" use the remembered new-diagram choice (round 12 follow-up) | New diagram inconsistent | desktop | medium | low | S | idea |
+| 352 | Lane fitting for quick-create, inserts, paste, resize (round 12 follow-up) | Boxes drift | lanes users | low-medium | low | S | idea |
+| 353 | Paper margins guide (printable area) on A4 / Letter | Print cut-off | print users | low | low | S | idea |
+| 354 | Page size in Library cards (A4 / Slide badge) | Finding slide decks | sometimes | low | low | S | idea |
+| 355 | Custom sheet colour (was #312) | Personal paper | rare | low | low | S | idea |
+
+### Acceptance criteria (picked items)
+326. **Page sizes**: the user can give a diagram an A4, A5, Letter, Wide, Slide 16:9, Slide 4:3, Tall or Custom page and sees the sheet take that shape on screen, in the minimap, page overview, Library thumbnail and PNG / SVG export; all pages of the diagram share it; drawing, shapes, connectors, text, code blocks, snapping, selection, undo and the workspace margin work as before; a diagram with no size opens and re-saves unchanged; reload keeps the size; writing feels the same (benchmark recorded).
+327. **Picker**: in the menu (desktop sheet and tablet menu) a Page section shows preview tiles for each size, a Portrait / Landscape switch (paper sizes), and Custom width / height fields; the command palette lists "Page size: A4" etc.; the new-diagram chooser offers the page size; the current size is marked.
+328. **Scaling**: on every size, Cornell's cue column stays at 28% of the width, its summary line 300 units above the bottom of the first page height, lanes split the page's width / height, notebook margin and ruled text line up, lane fitting and grid snap use the page's sheet; minimap and SVG marks match the screen.
+329. **No cut-off**: switching to a size smaller than the content keeps everything visible and editable (the sheet stays larger on that axis) and the picker shows a short notice; nothing moves.
+330. **Fit page**: Shift+3 (desktop), the zoom menu and the palette "Fit page" show the whole page; in present mode on a Slide page each page is fitted whole (not to its content).
+331. **Page PDF**: in the export dialog "PDF (pages)" saves one PDF with one page per diagram page at the page's shape (A4 pages are A4), the whole sheet with its board background (or white).
+332. **Black chalk**: in Board → Chalkboard the user sees Green / Black shade swatches; Black gives a near-black board with the same chalk ink and grain; the palette lists "Board: Chalkboard black"; exports, minimap, thumbnails, pen swatches and logos work; old green chalk files are unchanged.
+333. **Collapsible sections**: Board, Page and Preferences sections have a header row with a chevron; tapping / Enter / Space folds them; a folded section shows a summary ("Chalkboard · Grid"); the state is remembered on the device; Board is open the first time; menu search finds and opens items in folded sections; 44 px headers on the tablet.
+334. **Backup**: Storage panel (and palette) "Back up library" saves `InkPad-backup-<date>.inkpadbackup` with every folder and diagram of the current storage, showing "n of N"; the result says how many diagrams and folders were saved and lists any that failed; the backup is read back and checked before success is shown; "Back up to a folder on this device" writes the same tree as .inkpad files where the browser allows; nothing in the source storage changes; the panel shows when the last backup was made.
+335. **Restore**: "Restore from backup" picks a backup file (or folder), shows how many folders and diagrams it holds and which already exist, lets the user pick the target storage and Skip existing / Keep both / Overwrite if newer, then restores with progress and a final report; running it twice with Skip adds nothing; nothing is deleted; diagrams from a newer InkPad are refused with a clear message and stay in the backup.
