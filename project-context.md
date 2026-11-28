@@ -869,3 +869,6 @@ What got there: cached path is the only default (direct limit 0), the whole page
 
 ### 2026-11-28 UI round 9 (ui-polish)
 Desktop only: options panel docked bottom-left; dock tooltip ring for dark boards; context menu "More actions" split (>8 entries, `splitContextMenuEntries` in src/desktopInput.ts). npm test 2045/0, build ok, headless walk clean. Device checks pending. Report: docs/progress/inkpad-ui-round-9-2026-11-28.md.
+
+### 2026-11-28 Round 13: page PDF, margin-aware enlarge, tablet Fit page
+- Export dialog "PDF (pages)" (desktop tile, tablet button): one PDF, one page per diagram page, whole sheet as JPEG (board and marks, white when Transparent is on), 150 dpi capped at 4 MP, pages drawn one by one (src/pagePdf.ts, exportPagesPdf in useDocuments). `effectiveSheetSize` enlarges only past chosen size + 5% margin. Library/overview pictures already use the open diagram own sheet (verified by trace). Tablet navigator got Fit page (buttons now 44px, 2 columns). npm test 2122/0, build ok. Device check still needed: PDF opens and prints at A4 on the tablet.

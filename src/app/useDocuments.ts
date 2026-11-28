@@ -16,7 +16,9 @@ import { readStoredProfile, writeStoredProfile, type DriveProfile } from '../dri
 import { REFRESH_WINDOW_MS, driveAuth, driveExportAuth } from '../googleAuth'
 import { uploadDiagramPdf } from '../driveExport'
 import { effectiveCanvasType } from '../canvasTypes'
-import { renderDiagramPdf } from '../notebookExport'
+import { EXPORT_JPEG_QUALITY, renderDiagramPdf } from '../notebookExport'
+import { buildPdf, type PdfPageImage } from '../pdfExport'
+import { pdfPageSize, pdfPixelRatio, pdfPixelSize } from '../pagePdf'
 import { ensureTechLogosFor } from '../techLogos'
 import { copyAllBetweenBackends, createBrowserBackend, type StorageBackend } from '../storageBackend'
 import { lastBackupText, readLastBackup } from '../libraryBackup'
@@ -25,7 +27,7 @@ import { createBackupApi } from './backupActions'
 import type { SaveStatus } from '../FilePanel'
 import { PAGE_BACKGROUND_COLORS } from '../pageBackground'
 import { boundsWithLaneHeaders, laneSetupOnly } from '../canvasLanes'
-import { buildSheetSvg, cropSvg, getContentBounds, svgToPngBlob } from '../sheetExport'
+import { buildSheetSvg, cropSvg, getContentBounds, svgToImageBlob, svgToPngBlob } from '../sheetExport'
 import { SHEET_HEIGHT, SHEET_WIDTH } from '../viewport'
 import { COPY_IMAGE_FAILED, exportBaseName, isSelectionExport, itemsForExport, readTransparentExport, usesExcalifont, writeTransparentExport } from '../exportOptions'
 import { loadExcalifontCss } from '../fontEmbed'
@@ -805,7 +807,7 @@ export function useDocuments(host: DocumentHost) {
     writeTransparentExport(typeof localStorage === 'undefined' ? null : localStorage, value)
   }
 
-  type ImageExportOptions = { keys?: ReadonlySet<string> | null; transparent?: boolean; fontCss?: string }
+  type ImageExportOptions = { keys?: ReadonlySet<string> | null; transparent?: boolean; fontCss?: string; /** The whole sheet instead of the drawing's crop, and a page even when it is blank (page PDF). */ fullSheet?: boolean }
   /** The picture of one page: the one on screen for exports, the first page for the Library picture. */
   const getImageExport = (which: 'current' | 'first' | number = 'current', options: ImageExportOptions = {}) => {
     const all = which === 'current' ? hostRef.current.getItems() : (hostRef.current.getPageItems()[which === 'first' ? 0 : which] ?? [])
@@ -814,10 +816,10 @@ export function useDocuments(host: DocumentHost) {
     const sheet = currentSheet()
     const sheetHeight = sheet.height
     const canvasType = effectiveCanvasType(page.template, page.canvas)
-    const contentBounds = getContentBounds(items, { width: sheet.width, height: sheetHeight })
+    const contentBounds = options.fullSheet ? { x: 0, y: 0, width: sheet.width, height: sheetHeight } : getContentBounds(items, { width: sheet.width, height: sheetHeight })
     if (!contentBounds) return null
     // On a Lanes canvas the crop reaches the sheet edge on the header side, so lane names are not cut off.
-    const bounds = canvasType === 'lanes' ? boundsWithLaneHeaders(contentBounds, page.lanes, sheet.width, sheetHeight) : contentBounds
+    const bounds = options.fullSheet ? contentBounds : canvasType === 'lanes' ? boundsWithLaneHeaders(contentBounds, page.lanes, sheet.width, sheetHeight) : contentBounds
     const svg = cropSvg(buildSheetSvg(items, {
       width: sheet.width,
       height: sheetHeight,
@@ -928,6 +930,43 @@ export function useDocuments(host: DocumentHost) {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'PNG export failed.'
       if (!quiet) setFileNotice(message) // quiet: the caller shows the failure as a toast instead
+      return message
+    }
+  }
+
+  /**
+   * Saves the whole diagram as one PDF with one PDF page per diagram page, each in the page's shape and showing the whole sheet
+   * (board background and marks, or white when Transparent background is on). Pages are drawn one by one, yielding between them.
+   * Returns an error message or null.
+   */
+  const exportPagesPdf = async (): Promise<string | null> => {
+    const pageCount = hostRef.current.getPageItems().length
+    if (!hasAnyItems()) return 'Nothing to export'
+    try {
+      await ensureTechLogosFor(hostRef.current.getPageItems().flat())
+      const transparent = transparentExportRef.current
+      const fontCss = usesExcalifont(hostRef.current.getPageItems().flat()) ? await loadExcalifontCss().catch(() => undefined) : undefined
+      const sheet = currentSheet()
+      const page = hostRef.current.getPage()
+      const pdfPage = pdfPageSize(page, sheet)
+      const ratio = pdfPixelRatio(pdfPage, sheet)
+      const size = pdfPixelSize(sheet, ratio)
+      const pages: PdfPageImage[] = []
+      for (let index = 0; index < pageCount; index += 1) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 0)) // let the UI breathe between pages
+        const exported = getImageExport(index, { fullSheet: true, transparent, ...(fontCss ? { fontCss } : {}) })
+        if (!exported) continue
+        const blob = await svgToImageBlob(exported.svg, sheet.width, sheet.height, ratio, 'image/jpeg', EXPORT_JPEG_QUALITY)
+        pages.push({ width: pdfPage.width, height: pdfPage.height, jpeg: new Uint8Array(await blob.arrayBuffer()), pixelWidth: size.width, pixelHeight: size.height })
+      }
+      if (pages.length === 0) return 'Nothing to export'
+      const baseName = exportBaseName(documentFileName(docMetaRef.current.title).replace(/\.inkpad$/, ''), false)
+      downloadBlob(new Blob([buildPdf(pages)], { type: 'application/pdf' }), `${baseName}.pdf`)
+      setFileNotice(null)
+      return null
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'PDF export failed.'
+      setFileNotice(message)
       return message
     }
   }
@@ -1320,6 +1359,6 @@ export function useDocuments(host: DocumentHost) {
     storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine,
     newDiagramIn, createFolder, renameFolder, deleteFolder, releaseFolderTarget, moveDiagram, moveFolder,
     scheduleAutosave, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram,
-    exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, copyPngToClipboard, transparentExport, setTransparentExport, exportToNotebookLm, exportBusy,
+    exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, exportPagesPdf, copyPngToClipboard, transparentExport, setTransparentExport, exportToNotebookLm, exportBusy,
   }
 }

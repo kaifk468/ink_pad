@@ -23,6 +23,8 @@ type FilePanelProps = {
   onDownloadExcalidraw: () => void
   onCopyExcalidraw?: () => void
   onExportPng: (scale: 1 | 2) => void
+  /** One PDF, one PDF page per diagram page, each the whole sheet in the page's shape. */
+  onExportPagesPdf: () => void
   /** Export and Copy as PNG leave out the sheet colour and page style. */
   transparent: boolean
   onTransparentChange: (value: boolean) => void
@@ -120,8 +122,14 @@ export function FilePanel(props: FilePanelProps) {
                 <span className="export-tile-caption">Sharp at any size</span>
                 <span className="export-tile-file">{exportFileName(props.title, 'svg')}</span>
               </button>
+              <button type="button" className="export-tile" disabled={!props.canExport} onClick={props.onExportPagesPdf}>
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3.5h8l4 4v13H6z" /><path d="M14 3.5v4h4" /><path d="M9 13h6M9 16.5h6" /></svg>
+                <span className="export-tile-label">PDF (pages)</span>
+                <span className="export-tile-caption">One PDF page per page</span>
+                <span className="export-tile-file">{exportFileName(props.title, 'pdf')}</span>
+              </button>
             </div>
-            <p className="file-panel-hint">Images are cropped to your drawing.</p>
+            <p className="file-panel-hint">Images are cropped to your drawing. PDF (pages) keeps each whole page at its paper shape.</p>
           </section>
 
           <section className="export-section" aria-labelledby="export-file-heading">
@@ -218,6 +226,7 @@ export function FilePanel(props: FilePanelProps) {
           <button type="button" disabled={!props.canExport} onClick={props.onExportSvg}>SVG</button>
           <button type="button" disabled={!props.canExport} onClick={() => props.onExportPng(1)}>PNG</button>
           <button type="button" disabled={!props.canExport} onClick={() => props.onExportPng(2)}>PNG @2x</button>
+          <button type="button" disabled={!props.canExport} onClick={props.onExportPagesPdf}>PDF (pages)</button>
         </div>
         <label className="file-panel-check"><input type="checkbox" checked={props.transparent} onChange={(event) => props.onTransparentChange(event.target.checked)} /> Transparent background</label>
         <p className="file-panel-hint">Images are cropped to your drawing and include the sheet color and page style, unless Transparent background is on (it also applies to Copy as PNG).</p>

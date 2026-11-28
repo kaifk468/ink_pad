@@ -1,6 +1,6 @@
 import type { CanvasItem } from './canvasModel'
 import { itemBottom, itemRight, sheetHeightForItems } from './sheetGrowth'
-import { SHEET_HEIGHT, SHEET_MIN_HEIGHT, SHEET_WIDTH } from './viewport'
+import { SHEET_HEIGHT, SHEET_MIN_HEIGHT, SHEET_WIDTH, WORKSPACE_MARGIN_RATIO } from './viewport'
 
 /**
  * Page sizes (round 13). A diagram has one page size shared by all its pages. No size = the standard page (2500 wide,
@@ -137,7 +137,7 @@ const roundUpStep = (value: number) => Math.ceil(value / ENLARGE_STEP) * ENLARGE
 
 /**
  * The sheet actually used for a fixed page size: the chosen size, enlarged per axis (rounded up to ENLARGE_STEP) so it holds
- * the content of every page. Nothing is moved; `enlarged` tells the UI to say the page stays larger.
+ * the content of every page, but only once content passes the chosen size plus the workspace margin. Nothing is moved; `enlarged` tells the UI to say the page stays larger.
  */
 export function effectiveSheetSize(chosen: SheetSize, pagesItems: ReadonlyArray<readonly CanvasItem[]>): EffectiveSheet {
   let right = 0
@@ -149,8 +149,9 @@ export function effectiveSheetSize(chosen: SheetSize, pagesItems: ReadonlyArray<
       if (extent.bottom > bottom) bottom = extent.bottom
     }
   }
-  const width = right > chosen.width ? roundUpStep(right) : chosen.width
-  const height = bottom > chosen.height ? roundUpStep(bottom) : chosen.height
+  // Ink in the workspace margin (5% of the chosen size on each side, where drawing is allowed) does not enlarge the sheet.
+  const width = right > chosen.width * (1 + WORKSPACE_MARGIN_RATIO) ? roundUpStep(right) : chosen.width
+  const height = bottom > chosen.height * (1 + WORKSPACE_MARGIN_RATIO) ? roundUpStep(bottom) : chosen.height
   return { width, height, enlarged: width > chosen.width || height > chosen.height }
 }
 

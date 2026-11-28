@@ -72,6 +72,14 @@ test('default orientation, specs and labels', () => {
   assert.equal(ps.isFixedPageSize('a4'), true)
 })
 
+test('ink in the workspace margin does not enlarge a fixed sheet, ink beyond it does', () => {
+  const chosen = ps.pageSizeDims('a4') // 1240 x 1754, margin 62 / 87.7
+  assert.equal(ps.effectiveSheetSize(chosen, [[box(1000, 100, 300, 100)]]).enlarged, false, 'right edge 1300 is inside 1240 + 62')
+  assert.equal(ps.effectiveSheetSize(chosen, [[box(100, 1700, 100, 80)]]).enlarged, false, 'bottom 1780 is inside the margin')
+  const beyond = ps.effectiveSheetSize(chosen, [[box(1000, 100, 310, 100)]])
+  assert.deepEqual(beyond, { width: 1350, height: 1754, enlarged: true }, 'right edge 1310 passes the margin: new size holds the content')
+})
+
 test('the sheet is enlarged per axis, rounded up to 50, and never shrinks below the chosen size', () => {
   const chosen = ps.pageSizeDims('a4')
   const inside = ps.effectiveSheetSize(chosen, [[box(100, 100, 400, 300)]])

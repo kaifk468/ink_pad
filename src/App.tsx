@@ -560,7 +560,7 @@ function App() {
     storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine,
     newDiagramIn, createFolder, renameFolder, deleteFolder, releaseFolderTarget, moveDiagram, moveFolder,
     loadForSearch, scheduleAutosave: scheduleAutosaveBase, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram,
-    exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, copyPngToClipboard, transparentExport, setTransparentExport, exportToNotebookLm, exportBusy,
+    exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, exportPagesPdf, copyPngToClipboard, transparentExport, setTransparentExport, exportToNotebookLm, exportBusy,
   } = useDocuments({
     getItems: () => strokesRef.current,
     getPageItems: () => pagesRef.current.map((slot, index) => (index === pageIndexRef.current ? strokesRef.current : slot.items)),
@@ -6770,6 +6770,7 @@ function App() {
               <div className="navigator-controls">
                 <button type="button" onClick={fitCanvasView}>Fit canvas</button>
                 <button type="button" onClick={fitDrawingView}>Fit drawing</button>
+                <button type="button" onClick={fitPageView}>Fit page</button>
                 <button type="button" onClick={resetView}>Reset</button>
               </div>
             </>
@@ -7063,6 +7064,7 @@ function App() {
         onCopyExcalidraw={inputMode === 'desktop' ? copyExcalidraw : undefined}
         onExportSvg={() => void exportSvgFile().then((error) => { if (inputMode === 'desktop') showToast(exportToastText('SVG', error)) })}
         onExportPng={(scale) => void exportPngFile(scale, undefined, inputMode === 'desktop').then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PNG', error)) })}
+        onExportPagesPdf={() => void exportPagesPdf().then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PDF', error)) })}
         transparent={transparentExport}
         onTransparentChange={setTransparentExport}
         onExportNotebookLm={() => void exportToNotebookLm()}

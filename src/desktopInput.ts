@@ -1036,7 +1036,7 @@ export function labelDoubleClickDecision(input: {
 }
 
 /** Desktop toast after an export from the export dialog: the error text when the export failed, else "PNG downloaded" / "SVG downloaded". */
-export function exportToastText(kind: 'PNG' | 'SVG', error: string | null): string {
+export function exportToastText(kind: 'PNG' | 'SVG' | 'PDF', error: string | null): string {
   return error ?? `${kind} downloaded`
 }
 
