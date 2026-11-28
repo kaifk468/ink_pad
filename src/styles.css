@@ -1067,7 +1067,11 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .app-shell[data-input-mode="desktop"] .ms-row > svg { width: 20px; height: 20px; justify-self: center; fill: none; stroke: var(--ip-muted); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .app-shell[data-input-mode="desktop"] .ms-text { display: flex; flex-direction: column; min-width: 0; }
 .app-shell[data-input-mode="desktop"] .ms-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app-shell[data-input-mode="desktop"] .ms-desc { overflow: hidden; color: var(--ip-muted); font-size: 12px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.app-shell[data-input-mode="desktop"] .ms-desc { color: var(--ip-muted); font-size: 12px; font-weight: 400; }
+/* While the menu is open its bottom edge can sit over the zoom control on short or narrow windows; the control steps out of the way instead of peeking out under the sheet. */
+.app-shell[data-input-mode="desktop"] .zoom-controls { transition: opacity var(--ip-dur-fast, 140ms) ease; }
+.app-shell[data-input-mode="desktop"]:has(.ms-sheet) .zoom-controls { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .app-shell[data-input-mode="desktop"] .zoom-controls { transition: none; } }
 .app-shell[data-input-mode="desktop"] .ms-switch { position: relative; width: 36px; height: 20px; border-radius: 10px; background: var(--ip-line); transition: background-color var(--ip-dur-fast); }
 .app-shell[data-input-mode="desktop"] .ms-switch > span { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform var(--ip-dur-fast) var(--ip-ease-out); }
 .app-shell[data-input-mode="desktop"] .ms-switch.on { background: var(--ip-accent); }
@@ -1116,3 +1120,4 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .app-shell[data-input-mode="desktop"] .pp-field input:focus-visible { outline-color: var(--ip-accent); }
 .app-shell[data-input-mode="desktop"] .pp-tiles .bp-tile-sub { color: var(--ip-faint, var(--ip-muted)); }
 .app-shell[data-input-mode="desktop"] .pp-tiles .bp-tile.selected .bp-tile-sub { color: inherit; }
+@keyframes chrome-tip-in { from { opacity: 0; } to { opacity: 1; } } /* desktop chrome tooltip, src/app/desktop-dock.css */

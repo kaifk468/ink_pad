@@ -88,3 +88,17 @@
   .app-shell[data-input-mode="desktop"] .tool-dock.desktop-dock .tool-button.more-button.hld-active,
   .app-shell[data-input-mode="desktop"] .tool-dock.desktop-dock .tool-button.more-button.hld-active:hover { background: var(--ip-accent-soft); color: var(--ip-accent); box-shadow: none; }
 }
+
+/* Round 10: shared chrome tooltip (top bar, zoom, page rail, menu tiles): same dark pill as the dock tooltips, fixed-position, fades in. */
+.app-shell[data-input-mode="desktop"] .chrome-tip {
+  position: fixed; z-index: 60; transform: translate(-50%, -100%);
+  display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px;
+  max-width: 280px; padding: 5px 8px; border-radius: 8px;
+  background: var(--ip-text); color: #fff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .22), 0 4px 12px rgba(0, 0, 0, .28);
+  font-size: 12px; font-weight: 600; line-height: 1.3; text-align: center; pointer-events: none;
+  animation: chrome-tip-in var(--ip-dur-fast) var(--ip-ease-out) both;
+}
+.app-shell[data-input-mode="desktop"] .chrome-tip.below { transform: translate(-50%, 0); }
+.app-shell[data-input-mode="desktop"] .chrome-tip kbd { padding: 2px 5px; border-radius: 4px; background: rgba(255, 255, 255, .18); font-family: inherit; font-size: 11px; font-weight: 600; line-height: 1; }
+@media (prefers-reduced-motion: reduce) { .app-shell[data-input-mode="desktop"] .chrome-tip { animation: none; } }

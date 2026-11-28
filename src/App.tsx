@@ -113,6 +113,7 @@ import { addUserTemplate, loadUserTemplates, newTemplateId, removeUserTemplate, 
 import { statusLabel } from './FilePanel'
 import { StoragePanel } from './StoragePanel'
 import { BackupDialog, type BackupDialogMode } from './app/BackupDialog'
+import { ChromeTooltip } from './app/ChromeTooltip'
 import { CLASS_BOX_DEFAULT_STROKE_WIDTH, EMPTY_CLASS_BOX, createClassBox, fitClassBoxBounds, isEmptyClassBox, normalizeClassBoxContent, sameClassBoxContent } from './classBoxLayout'
 import { buildEditedLabel, prepareEditorFit } from './textFit'
 import { facingSideSnap, penConnectorFor } from './penConnector'
@@ -6216,6 +6217,8 @@ function App() {
     ...(newShapeStyle ? [{ id: 'style:reset-default', label: 'Reset default shape style', group: 'Edit', keywords: 'default style new shapes normal clear', run: () => { resetDefaultShapeStyle() } }] : []),
     { id: 'export:mermaid-copy', label: 'Copy as Mermaid', group: 'Export', keywords: 'flowchart diagram text copy markdown', run: copyMermaid },
     { id: 'export:outline-download', label: 'Download outline (.md)', group: 'Export', keywords: 'markdown text summary file', run: downloadOutline },
+    { id: 'library:new', label: 'New diagram…', group: 'Diagrams', keywords: 'new create blank start fresh diagram page board chooser', run: () => { if (!libraryOpen) toggleLibrary() } },
+    { id: 'library:open', label: 'Open library', group: 'Diagrams', keywords: 'library folders diagrams files browse home recent', run: () => { if (!libraryOpen) toggleLibrary() } },
     { id: 'storage:backup', label: 'Back up library', group: 'Export', keywords: 'backup save everything folders diagrams zip download safety copy', run: () => { if (!backupApi.isBusy()) setBackupDialog('backup-download') } },
     { id: 'storage:restore', label: 'Restore from backup', group: 'Export', keywords: 'restore backup import library rebuild recover inkpadbackup', run: () => { if (!backupApi.isBusy()) setBackupDialog('restore-file') } },
     { id: 'export:notebooklm', label: 'Export for NotebookLM', group: 'Export', keywords: 'notebook lm google', run: () => void exportToNotebookLm() },
@@ -7061,6 +7064,7 @@ function App() {
         onChangeStorage={() => { setLibraryOpen(false); setStoragePanelOpen(true) }}
         desktop={inputMode === 'desktop'}
       />}
+      {inputMode === 'desktop' && <ChromeTooltip />}
       {filePanelOpen && <FilePanel
         title={docTitle}
         saveStatus={saveStatus}
