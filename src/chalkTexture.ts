@@ -8,12 +8,14 @@
  * every engine, and the pixel generator is pure and testable.
  */
 
+import { isChalkBoard } from './boardStyle'
+
 export const CHALK_TILE_SIZE = 128
 export const CHALK_TILE_SEED = 0x5eed301
 
 /** Only the Chalkboard gets the grain (Clean, Sketch and the dark Clean/Sketch board stay flat). */
 export function chalkTextureApplies(board: string | undefined): boolean {
-  return board === 'chalk'
+  return isChalkBoard(board)
 }
 
 /** Small deterministic PRNG (mulberry32): the same seed always gives the same sequence in [0, 1). */

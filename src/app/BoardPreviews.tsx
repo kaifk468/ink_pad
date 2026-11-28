@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { BOARD_PALETTES, boardPalette, type BoardPalette, type BoardStyleId } from '../boardStyle'
+import { BOARD_PALETTES, CHALK_SHADES, boardPalette, type BoardPalette, type BoardStyleId, type ChalkShade } from '../boardStyle'
 import { canvasPreviewMarks } from '../boardPicker'
 import type { CanvasType } from '../canvasTypes'
 
@@ -17,8 +17,8 @@ const BOX_A = 'M8.5 15.5C14 14.3 21 15 28 14.6C28.8 20 28.2 27 28.4 33.2C21 33.8
 const BOX_B = 'M46.5 15C52 14 58 15.2 64.2 14.8C64.6 20 63.8 27 64.4 33C58 33.6 52 32.8 46 33.6C46.5 27 45.6 21 46.5 15Z'
 
 /** 72x48 preview of a board style: a box, an arrow and a second box over a dot pattern, in that style's colours. */
-export function BoardStylePreview({ style, dark }: { style: BoardStyleId; dark: boolean }) {
-  const p: BoardPalette = style === 'chalk' ? BOARD_PALETTES.chalk : dark ? BOARD_PALETTES.dark : BOARD_PALETTES.light
+export function BoardStylePreview({ style, dark, shade = 'green' }: { style: BoardStyleId; dark: boolean; shade?: ChalkShade }) {
+  const p: BoardPalette = style === 'chalk' ? (shade === 'black' ? BOARD_PALETTES.chalkblack : BOARD_PALETTES.chalk) : dark ? BOARD_PALETTES.dark : BOARD_PALETTES.light
   const dots = canvasPreviewMarks('dotted').dots
   const stroke = { stroke: p.ink, strokeWidth: 1.6, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
   return (
@@ -52,5 +52,19 @@ export function CanvasPreview({ type, board }: { type: CanvasType; board: string
       {marks.strong && <path d={marks.strong} stroke={p.lineStrong} strokeWidth="1.2" fill="none" />}
       {marks.margin && <path d={marks.margin} stroke={p.margin} strokeWidth="1.2" fill="none" />}
     </svg>
+  )
+}
+
+/** Chalkboard shade choice (Green / Black): small round swatches with labels. Shown only while Chalkboard is the selected style. */
+export function ChalkShadeSwatches({ shade, onShade, touch }: { shade: ChalkShade; onShade: (shade: ChalkShade) => void; touch?: boolean }) {
+  return (
+    <div className={`bp-shades${touch ? ' touch' : ''}`} role="group" aria-label="Chalkboard shade">
+      {CHALK_SHADES.map((entry) => (
+        <button key={entry.id} type="button" className={`bp-shade${shade === entry.id ? ' selected' : ''}`} aria-pressed={shade === entry.id} onClick={() => onShade(entry.id)}>
+          <span className="bp-shade-dot" style={{ background: entry.swatch }} aria-hidden="true" />
+          <span>{entry.label}</span>
+        </button>
+      ))}
+    </div>
   )
 }

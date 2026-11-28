@@ -68,7 +68,7 @@ test('canvas previews draw each pattern inside the 72x48 tile', () => {
 
 test('palette commands: three boards, one theme toggle for Clean/Sketch, eight canvases', () => {
   const labels = (style, dark) => picker.boardCommands(style, dark).map((c) => c.label)
-  assert.deepEqual(labels('clean', false), ['Board: Clean', 'Board: Sketch', 'Board: Chalkboard', 'Board: Dark theme', 'Canvas: Blank', 'Canvas: Dots', 'Canvas: Lined', 'Canvas: Grid', 'Canvas: Isometric', 'Canvas: Cornell', 'Canvas: Lanes', 'Canvas: Notebook'])
+  assert.deepEqual(labels('clean', false), ['Board: Clean', 'Board: Sketch', 'Board: Chalkboard green', 'Board: Chalkboard black', 'Board: Dark theme', 'Canvas: Blank', 'Canvas: Dots', 'Canvas: Lined', 'Canvas: Grid', 'Canvas: Isometric', 'Canvas: Cornell', 'Canvas: Lanes', 'Canvas: Notebook'])
   assert.ok(labels('sketch', true).includes('Board: Light theme'))
   assert.ok(!labels('sketch', true).includes('Board: Dark theme'))
   // The chalkboard is always dark: no theme toggle.
@@ -101,18 +101,18 @@ test('both menus have a Board section whose tiles call onBoardStyle and onCanvas
   assert.match(sheet, /SECTIONS: SectionName\[\] = \['Diagram', 'Board', 'Preferences'/)
   assert.match(sheet, /id: 'board-style'[^\n]*BOARD_STYLE_KEYWORDS/)
   assert.match(sheet, /id: 'board-canvas'[^\n]*BOARD_CANVAS_KEYWORDS/)
-  assert.match(sheet, /selected=\{picker\.style === id\} onClick=\{\(\) => props\.onBoardStyle\?\.\(id, picker\.dark\)\}/)
+  assert.match(sheet, /selected=\{picker\.style === id\} onClick=\{\(\) => props\.onBoardStyle\?\.\(id, picker\.dark, picker\.shade\)\}/)
   assert.match(sheet, /selected=\{picker\.canvas === id\} onClick=\{\(\) => props\.onCanvasType\?\.\(id\)\}/)
-  assert.match(sheet, /props\.onBoardStyle\?\.\(picker\.style, dark\)/)
+  assert.match(sheet, /props\.onBoardStyle\?\.\(picker\.style, dark, picker\.shade\)/)
   assert.match(sheet, /Chalkboard is always dark/)
   assert.match(sheet, /Set by the board style/)
   assert.doesNotMatch(sheet, /TEMPLATES/)
   assert.ok(sheet.indexOf("'Diagram', 'Board'") > 0)
 
   assert.match(panel, /<div className="menu-section-title" data-section="board">Board<\/div>/)
-  assert.match(panel, /selected=\{picker\.style === id\} onClick=\{\(\) => props\.onBoardStyle\?\.\(id, picker\.dark\)\}/)
+  assert.match(panel, /selected=\{picker\.style === id\} onClick=\{\(\) => props\.onBoardStyle\?\.\(id, picker\.dark, picker\.shade\)\}/)
   assert.match(panel, /selected=\{picker\.canvas === id\} onClick=\{\(\) => props\.onCanvasType\?\.\(id\)\}/)
-  assert.match(panel, /props\.onBoardStyle\?\.\(picker\.style, dark\)/)
+  assert.match(panel, /props\.onBoardStyle\?\.\(picker\.style, dark, picker\.shade\)/)
   assert.match(panel, /Chalkboard is always dark/)
   assert.ok(panel.indexOf('>File<') < panel.indexOf('>Board<') && panel.indexOf('>Board<') < panel.indexOf('>Canvas<'))
   assert.doesNotMatch(panel, /PAGE_TEMPLATE_CHOICES/)
@@ -132,7 +132,7 @@ test('tiles are at least 44px on the tablet and the menu still scrolls', () => {
 test('palette entries call chooseBoardStyle / chooseCanvasType in group Settings', () => {
   assert.match(app, /boardCommands\(boardStyleOf\(board, sketchy\), isDarkBoard\(board\)\)/)
   assert.match(app, /group: 'Settings', keywords: command\.keywords,/)
-  assert.match(app, /chooseBoardStyle\(command\.style, command\.dark\)/)
+  assert.match(app, /chooseBoardStyle\(command\.style, command\.dark, command\.shade\)/)
   assert.match(app, /chooseCanvasType\(command\.canvas\)/)
 })
 

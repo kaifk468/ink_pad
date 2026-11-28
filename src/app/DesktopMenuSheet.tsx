@@ -4,7 +4,7 @@ import type { PageSpacing } from '../pageTemplates'
 import { BOARD_STYLES } from '../boardStyle'
 import { CANVAS_TYPES } from '../canvasTypes'
 import { BOARD_CANVAS_KEYWORDS, BOARD_LANES_KEYWORDS, BOARD_MARKS_KEYWORDS, BOARD_STYLE_KEYWORDS, BOARD_THEME_KEYWORDS, boardPickerState } from '../boardPicker'
-import { BoardStylePreview, CanvasPreview, PickerTile } from './BoardPreviews'
+import { BoardStylePreview, ChalkShadeSwatches, CanvasPreview, PickerTile } from './BoardPreviews'
 import { LaneControls, MarksControl } from './LaneControls'
 import { filterMenuEntries, firstActionableEntry, type MenuSearchEntry } from './menuSearch'
 import type { TopLeftBarProps } from './TopLeftBar'
@@ -130,8 +130,8 @@ export function DesktopMenuSheet(props: TopLeftBarProps & { onClose: (restoreFoc
                   <div key={row.id} className="ms-setting"><span className="ms-setting-label">Style</span>
                     <div className="bp-tiles" role="group" aria-label="Board style">
                       {BOARD_STYLES.map(({ id, label, description }) => (
-                        <PickerTile key={id} label={label} title={`${label}: ${description}`} selected={picker.style === id} onClick={() => props.onBoardStyle?.(id, picker.dark)}>
-                          <BoardStylePreview style={id} dark={picker.dark} />
+                        <PickerTile key={id} label={label} title={`${label}: ${description}`} selected={picker.style === id} onClick={() => props.onBoardStyle?.(id, picker.dark, picker.shade)}>
+                          <BoardStylePreview style={id} dark={picker.dark} shade={picker.shade} />
                         </PickerTile>
                       ))}
                     </div></div>
@@ -139,10 +139,10 @@ export function DesktopMenuSheet(props: TopLeftBarProps & { onClose: (restoreFoc
                 if (row.id === 'board-theme') return (
                   <div key={row.id} className="ms-setting"><span className="ms-setting-label">Theme</span>
                     {picker.chalk
-                      ? <p className="ms-note">Chalkboard is always dark</p>
+                      ? <><p className="ms-note">Chalkboard is always dark</p><ChalkShadeSwatches shade={picker.shade} touch={false} onShade={(shade) => props.onBoardStyle?.('chalk', false, shade)} /></>
                       : <div className="ms-segments two" role="group" aria-label="Board theme">
                         {[{ dark: false, label: 'Light' }, { dark: true, label: 'Dark' }].map(({ dark, label }) => (
-                          <button key={label} className={`ms-segment${picker.dark === dark ? ' selected' : ''}`} type="button" aria-pressed={picker.dark === dark} onClick={() => props.onBoardStyle?.(picker.style, dark)}>{label}</button>
+                          <button key={label} className={`ms-segment${picker.dark === dark ? ' selected' : ''}`} type="button" aria-pressed={picker.dark === dark} onClick={() => props.onBoardStyle?.(picker.style, dark, picker.shade)}>{label}</button>
                         ))}
                       </div>}</div>
                 )

@@ -19,16 +19,16 @@ const mockStorage = (initial) => {
 }
 
 test('the remembered choice defaults to Clean light dots and survives a save and load', () => {
-  assert.deepEqual(choice.loadNewDiagramChoice(mockStorage()), { style: 'clean', dark: false, canvas: 'dotted' })
+  assert.deepEqual(choice.loadNewDiagramChoice(mockStorage()), { style: 'clean', dark: false, canvas: 'dotted', shade: 'green' })
   const storage = mockStorage()
-  choice.saveNewDiagramChoice({ style: 'sketch', dark: true, canvas: 'cornell' }, storage)
-  assert.deepEqual(choice.loadNewDiagramChoice(storage), { style: 'sketch', dark: true, canvas: 'cornell' })
+  choice.saveNewDiagramChoice({ style: 'sketch', dark: true, canvas: 'cornell', shade: 'green' }, storage)
+  assert.deepEqual(choice.loadNewDiagramChoice(storage), { style: 'sketch', dark: true, canvas: 'cornell', shade: 'green' })
 })
 
 test('unknown, damaged or unavailable storage falls back to the default; chalk is never light/dark', () => {
-  const fallback = { style: 'clean', dark: false, canvas: 'dotted' }
+  const fallback = { style: 'clean', dark: false, canvas: 'dotted', shade: 'green' }
   for (const bad of ['not json', '{"style":"neon","canvas":"zigzag","dark":"yes"}', '[]', '5', '']) assert.deepEqual(choice.parseNewDiagramChoice(bad), fallback)
-  assert.deepEqual(choice.parseNewDiagramChoice('{"style":"chalk","dark":true,"canvas":"grid"}'), { style: 'chalk', dark: false, canvas: 'grid' })
+  assert.deepEqual(choice.parseNewDiagramChoice('{"style":"chalk","dark":true,"canvas":"grid"}'), { style: 'chalk', dark: false, canvas: 'grid', shade: 'green' })
   const broken = { getItem() { throw new Error('blocked') }, setItem() { throw new Error('blocked') } }
   assert.deepEqual(choice.loadNewDiagramChoice(broken), fallback)
   assert.doesNotThrow(() => choice.saveNewDiagramChoice(fallback, broken))
@@ -43,20 +43,20 @@ test('every canvas type that is listed can be remembered', () => {
 })
 
 test('a choice produces the template, canvas, board and sketchy fields', () => {
-  assert.deepEqual(choice.newDiagramOptionsFor({ style: 'clean', dark: false, canvas: 'dotted' }), { template: 'dotted', canvas: undefined, board: undefined, sketchy: false })
+  assert.deepEqual(choice.newDiagramOptionsFor({ style: 'clean', dark: false, canvas: 'dotted', shade: 'green' }), { template: 'dotted', canvas: undefined, board: undefined, sketchy: false })
   assert.deepEqual(choice.newDiagramOptionsFor({ style: 'chalk', dark: false, canvas: 'grid' }), { template: 'dotted', canvas: 'grid', board: 'chalk', sketchy: true })
-  assert.deepEqual(choice.newDiagramOptionsFor({ style: 'sketch', dark: true, canvas: 'cornell' }), { template: 'lined', canvas: 'cornell', board: 'dark', sketchy: true })
+  assert.deepEqual(choice.newDiagramOptionsFor({ style: 'sketch', dark: true, canvas: 'cornell', shade: 'green' }), { template: 'lined', canvas: 'cornell', board: 'dark', sketchy: true })
   assert.deepEqual(choice.newDiagramOptionsFor({ style: 'clean', dark: true, canvas: 'blank' }), { template: 'blank', canvas: undefined, board: 'dark', sketchy: false })
 })
 
 test('Sketch and Chalkboard ask for the hand-drawn text font, Clean does not', () => {
-  const uses = (style) => choice.newDiagramUsesHandFont(choice.newDiagramOptionsFor({ style, dark: false, canvas: 'dotted' }))
+  const uses = (style) => choice.newDiagramUsesHandFont(choice.newDiagramOptionsFor({ style, dark: false, canvas: 'dotted', shade: 'green' }))
   assert.deepEqual([uses('clean'), uses('sketch'), uses('chalk')], [false, true, true])
   assert.equal(choice.newDiagramUsesHandFont(undefined), false)
 })
 
 test('a new chalk grid diagram saves board chalk, sketchy, canvas grid and template dotted', () => {
-  const options = choice.newDiagramOptionsFor({ style: 'chalk', dark: false, canvas: 'grid' })
+  const options = choice.newDiagramOptionsFor({ style: 'chalk', dark: false, canvas: 'grid', shade: 'green' })
   const saved = doc.createDocument({ template: options.template, background: 'white', canvas: options.canvas, board: options.board, sketchy: options.sketchy, items: [] })
   assert.equal(saved.page.board, 'chalk')
   assert.equal(saved.page.sketchy, true)

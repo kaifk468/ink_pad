@@ -2,7 +2,7 @@
  * Pure helpers for the Board style and canvas type pickers (menus, command palette, previews).
  * Rendering lives in app/BoardPreviews.tsx; nothing here touches the document or the canvas.
  */
-import { boardStyleOf, boardTheme, isDarkBoard, type BoardStyleId } from './boardStyle'
+import { boardStyleOf, chalkShadeOf, isChalkBoard, boardTheme, isDarkBoard, type BoardStyleId, type ChalkShade } from './boardStyle'
 import { CANVAS_TYPES, effectiveCanvasType, type CanvasType } from './canvasTypes'
 import type { PageTemplate } from './pageTemplates'
 
@@ -13,6 +13,8 @@ export type BoardPickerState = {
   dark: boolean
   /** Chalkboard is always dark, so the Light / Dark choice is replaced by a note. */
   chalk: boolean
+  /** The Chalkboard shade (green unless the board is 'chalkblack'); only shown while chalk is true. */
+  shade: ChalkShade
   /** Selected canvas tile. */
   canvas: CanvasType
   /** Line and dot spacing only applies to a ruled canvas. */
@@ -28,7 +30,8 @@ export function boardPickerState(board: string | undefined, sketchy: boolean, te
   return {
     style: boardStyleOf(board, sketchy),
     dark: isDarkBoard(board),
-    chalk: boardTheme(board) === 'chalk',
+    chalk: isChalkBoard(board),
+    shade: chalkShadeOf(board),
     canvas: effective,
     showSpacing: effective !== 'blank' && effective !== 'lanes',
     showLanes: effective === 'lanes',
@@ -73,15 +76,16 @@ export function canvasPreviewMarks(type: CanvasType, w = 72, h = 48): { dots: st
 }
 
 export type BoardCommand =
-  | { id: string; label: string; keywords: string; kind: 'style'; style: BoardStyleId; dark: boolean }
+  | { id: string; label: string; keywords: string; kind: 'style'; style: BoardStyleId; dark: boolean; shade?: ChalkShade }
   | { id: string; label: string; keywords: string; kind: 'canvas'; canvas: CanvasType }
 
 /** Command palette entries for the board and canvas pickers, given the diagram's current style and theme. */
-export function boardCommands(style: BoardStyleId, dark: boolean): BoardCommand[] {
+export function boardCommands(style: BoardStyleId, dark: boolean, _shade: ChalkShade = 'green'): BoardCommand[] {
   const commands: BoardCommand[] = [
     { id: 'board:clean', label: 'Board: Clean', keywords: 'board style clean crisp paper', kind: 'style', style: 'clean', dark },
     { id: 'board:sketch', label: 'Board: Sketch', keywords: 'board style sketch sketchy hand-drawn rough', kind: 'style', style: 'sketch', dark },
-    { id: 'board:chalk', label: 'Board: Chalkboard', keywords: 'board style chalkboard chalk blackboard dark green', kind: 'style', style: 'chalk', dark: false },
+    { id: 'board:chalk', label: 'Board: Chalkboard green', keywords: 'board style chalkboard chalk blackboard dark green', kind: 'style', style: 'chalk', dark: false, shade: 'green' },
+    { id: 'board:chalkblack', label: 'Board: Chalkboard black', keywords: 'board style chalkboard chalk blackboard black charcoal dark', kind: 'style', style: 'chalk', dark: false, shade: 'black' },
   ]
   // Light / Dark applies to Clean and Sketch; the chalkboard is always dark.
   if (style !== 'chalk') {

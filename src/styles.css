@@ -44,6 +44,7 @@ button { font: inherit; }
 /* Board styles: the desk around the sheet (palette `desk` in src/boardStyle.ts). */
 .canvas-stage[data-board='dark'] { background: #121418; }
 .canvas-stage[data-board='chalk'] { background: #17241f; }
+.canvas-stage[data-board='chalkblack'] { background: #131615; }
 
 .sheet-layer {
   position: absolute;
@@ -59,7 +60,8 @@ button { font: inherit; }
 .sheet-layer .lane-label { position: absolute; white-space: nowrap; font-weight: 600; line-height: 1; opacity: .75; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; user-select: none; pointer-events: none; transform-origin: center; }
 /* Chalk texture (round 12): a tiling grain on the Chalkboard sheet only. Screen only (exports stay flat); it is a
    pseudo-element of the sheet layer, so it never takes pointer input and the drawing canvas is untouched. */
-.sheet-layer[data-board='chalk']::before {
+.sheet-layer[data-board='chalk']::before,
+.sheet-layer[data-board='chalkblack']::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -411,6 +413,13 @@ button.menu-row:hover:not(:disabled), button.menu-row.selected { background: #f1
 .bp-tile.selected { border-color: #475fdb; background: #eef1fd; color: #354fc2; }
 .bp-preview { display: block; width: 100%; height: auto; border-radius: 5px; }
 .bp-tile-label { overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.bp-shades { display: flex; gap: 8px; }
+.bp-shade { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px 4px 6px; border: 2px solid transparent; border-radius: 999px; background: transparent; color: #4b505b; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.bp-shades.touch .bp-shade { min-height: 44px; min-width: 44px; }
+.bp-shade:hover { background: #f1f3f7; }
+.bp-shade.selected { border-color: #475fdb; background: #eef1fd; color: #354fc2; }
+.bp-shade:focus-visible { outline: 2px solid #475fdb; outline-offset: 2px; }
+.bp-shade-dot { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #c9ced8; box-sizing: border-box; flex: none; }
 .menu-segments.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .menu-note { margin: 0; color: #6a707c; font-size: 13px; font-weight: 500; }
 .menu-panel .menu-row.clear-row { background: #fdf1f0; color: #b3261e; font-weight: 700; }

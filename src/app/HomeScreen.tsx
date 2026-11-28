@@ -10,7 +10,7 @@ import type { PageTemplate } from '../pageTemplates'
 import { BOARD_STYLES, boardFieldsFor } from '../boardStyle'
 import { CANVAS_TYPES } from '../canvasTypes'
 import { loadNewDiagramChoice, newDiagramOptionsFor, saveNewDiagramChoice, type NewDiagramChoice, type NewDiagramOptions } from '../newDiagramChoice'
-import { BoardStylePreview, CanvasPreview, PickerTile } from './BoardPreviews'
+import { BoardStylePreview, ChalkShadeSwatches, CanvasPreview, PickerTile } from './BoardPreviews'
 import { createSearchTextIndex, matchContent } from '../librarySearchText'
 
 type HomeScreenProps = {
@@ -414,12 +414,12 @@ export function HomeScreen(props: HomeScreenProps) {
               <div className="bp-tiles home-new-boards">
                 {BOARD_STYLES.map((style) => (
                   <PickerTile key={style.id} label={style.label} title={style.description} selected={newChoice.style === style.id} onClick={() => setNewChoice({ ...newChoice, style: style.id })}>
-                    <BoardStylePreview style={style.id} dark={newChoice.dark} />
+                    <BoardStylePreview style={style.id} dark={newChoice.dark} shade={newChoice.shade} />
                   </PickerTile>
                 ))}
               </div>
               {newChoice.style === 'chalk'
-                ? <p className="home-new-note">Chalkboard is always dark.</p>
+                ? <><p className="home-new-note">Chalkboard is always dark.</p><ChalkShadeSwatches shade={newChoice.shade} touch={!props.desktop} onShade={(shade) => setNewChoice({ ...newChoice, shade })} /></>
                 : <div className="home-new-theme" role="group" aria-label="Board theme">
                   {[false, true].map((dark) => (
                     <button key={String(dark)} type="button" aria-pressed={newChoice.dark === dark} className={newChoice.dark === dark ? 'selected' : ''} onClick={() => setNewChoice({ ...newChoice, dark })}>{dark ? 'Dark' : 'Light'}</button>
@@ -436,7 +436,7 @@ export function HomeScreen(props: HomeScreenProps) {
                     const options = newDiagramOptionsFor(choice)
                     props.onNewDiagram(here, options.template, options)
                   }}>
-                    <CanvasPreview type={type.id} board={boardFieldsFor(newChoice.style, newChoice.dark).board} />
+                    <CanvasPreview type={type.id} board={boardFieldsFor(newChoice.style, newChoice.dark, newChoice.shade).board} />
                   </PickerTile>
                 ))}
               </div>

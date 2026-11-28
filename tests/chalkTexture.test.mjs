@@ -32,10 +32,10 @@ test('without a canvas the cached tile is null (no throw)', () => {
 
 test('wiring: the grain is a sheet-layer pseudo-element, set only for chalk, and exports stay flat', () => {
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
-  assert.match(app, /className="sheet-layer"[\s\S]{0,200}data-board=\{chalkTextureApplies\(board\) \? 'chalk' : undefined\}/)
+  assert.match(app, /className="sheet-layer"[\s\S]{0,200}data-board=\{chalkTextureApplies\(board\) \? theme : undefined\}/)
   assert.match(app, /'--chalk-grain'/)
   const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8')
-  const rule = css.match(/\.sheet-layer\[data-board='chalk'\]::before\s*\{([^}]*)\}/)
+  const rule = css.match(/\.sheet-layer\[data-board='chalk'\]::before,\s*\.sheet-layer\[data-board='chalkblack'\]::before\s*\{([^}]*)\}/)
   assert.ok(rule, 'chalk grain rule exists')
   assert.match(rule[1], /pointer-events:\s*none/)
   assert.match(rule[1], /var\(--chalk-grain\)/)

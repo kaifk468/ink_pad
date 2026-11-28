@@ -39,7 +39,7 @@ import { BENCHMARK_MEASURED_FRAMES, BENCHMARK_SCENE_SIZES, BENCHMARK_SEED, BENCH
 import { applySheetLayer, drawPageTemplateOverview, createMarksMemo, effectiveMarks, getSheetLayerState, type MarkStrength, loadPageSpacing, loadPageTemplate, pageSpacingUnits, savePageSpacing, savePageTemplate, type PageSpacing, type PageTemplate, type SheetLayerState } from './pageTemplates'
 import { loadPageBackground, PAGE_BACKGROUND_COLORS, savePageBackground, type PageBackground } from './pageBackground'
 import { chalkGrainCssUrl, chalkTextureApplies } from './chalkTexture'
-import { boardFieldsFor, boardPalette, boardStyleOf, isDarkBoard, type BoardStyleId, type BoardTheme } from './boardStyle'
+import { boardFieldsFor, boardPalette, boardStyleOf, isDarkBoard, type BoardStyleId, type BoardTheme, type ChalkShade } from './boardStyle'
 import { boardCommands } from './boardPicker'
 import { resolveInk, resolveItemForBoard, setBoardFill, setBoardInk, sheetBorderColor, sheetColorForBoard } from './boardColors'
 import { canvasFieldsFor, effectiveCanvasType, type CanvasType } from './canvasTypes'
@@ -2520,8 +2520,8 @@ function App() {
   }
 
   /** Board style picker: sets the board theme and the hand-drawn style together. Never rewrites any item colour. */
-  const chooseBoardStyle = (style: BoardStyleId, dark: boolean) => {
-    const next = boardFieldsFor(style, dark)
+  const chooseBoardStyle = (style: BoardStyleId, dark: boolean, shade: ChalkShade = 'green') => {
+    const next = boardFieldsFor(style, dark, shade)
     if (next.sketchy !== sketchyRef.current) toggleSketchy()
     // Sketch and Chalkboard write new text in the hand-drawn font (Excalifont) unless it already is.
     if (style !== 'clean' && textFontId !== 'excalifont') setTextFontId('excalifont')
@@ -6115,7 +6115,7 @@ function App() {
     { id: 'setting:sketchy', label: 'Toggle hand-drawn style', group: 'Settings', keywords: 'sketchy rough', run: toggleSketchy },
     ...boardCommands(boardStyleOf(board, sketchy), isDarkBoard(board)).map((command) => ({
       id: `setting:${command.id}`, label: command.label, group: 'Settings', keywords: command.keywords,
-      run: command.kind === 'style' ? () => chooseBoardStyle(command.style, command.dark) : () => chooseCanvasType(command.canvas),
+      run: command.kind === 'style' ? () => chooseBoardStyle(command.style, command.dark, command.shade) : () => chooseCanvasType(command.canvas),
     })),
     ...(['faint', 'normal', 'bold'] as const).map((strength) => ({ id: `setting:marks:${strength}`, label: `Marks: ${strength[0].toUpperCase()}${strength.slice(1)}`, group: 'Settings', keywords: 'marks dots lines strength projector contrast board', run: () => chooseMarkStrength(strength) })),
     // Always last: equal search scores keep list order, so commands stay above diagrams. Opening goes through the Library's own open function (the open diagram is saved first).
@@ -6452,7 +6452,7 @@ function App() {
           ref={sheetLayerRef}
           className="sheet-layer"
           aria-hidden="true"
-          data-board={chalkTextureApplies(board) ? 'chalk' : undefined}
+          data-board={chalkTextureApplies(board) ? theme : undefined}
           style={{ width: SHEET_WIDTH, height: sheetHeight, ...(chalkGrain ? ({ '--chalk-grain': chalkGrain } as CSSProperties) : null) }}
         >
           {canvasType === 'lanes' && laneHeaderLabels}

@@ -1,5 +1,5 @@
 import type { CanvasItem, RectangleObject, Stroke } from './canvasModel'
-import { DEFAULT_FILL, DEFAULT_INK, boardPalette, boardTheme, type BoardPalette, type BoardTheme } from './boardStyle'
+import { DEFAULT_FILL, DEFAULT_INK, boardPalette, boardTheme, isChalkBoard, type BoardPalette, type BoardTheme } from './boardStyle'
 
 /**
  * Board colours resolved at DRAW TIME (round 11). Nothing here ever reaches a saved file.
@@ -123,7 +123,7 @@ function sitsOnLightFill(item: CanvasItem, items: readonly CanvasItem[] | undefi
 }
 
 type CacheEntry = { result: CanvasItem; items: readonly CanvasItem[] | undefined; points: unknown; pointCount: number; color: unknown }
-const caches: Record<'dark' | 'chalk', WeakMap<object, CacheEntry>> = { dark: new WeakMap(), chalk: new WeakMap() }
+const caches: Record<'dark' | 'chalk' | 'chalkblack', WeakMap<object, CacheEntry>> = { dark: new WeakMap(), chalk: new WeakMap(), chalkblack: new WeakMap() }
 
 /**
  * The item as it draws on the board. Light board (or no change): the SAME object. Otherwise a copy with the default ink / white fill
@@ -185,7 +185,7 @@ const CHALK_PEN_COLORS: PenColor[] = [
  */
 export function penColorsForBoard(theme: BoardTheme, colors: ReadonlyArray<PenColor>): BoardPenColor[] {
   if (theme === 'light') return colors.map((color) => ({ ...color, display: color.value }))
-  const result: BoardPenColor[] = [{ name: theme === 'chalk' ? 'Chalk white' : 'White ink', value: colors[0].value, display: boardPalette(theme).ink }]
+  const result: BoardPenColor[] = [{ name: isChalkBoard(theme) ? 'Chalk white' : 'White ink', value: colors[0].value, display: boardPalette(theme).ink }]
   CHALK_PEN_COLORS.forEach((color, index) => { if (index + 1 < colors.length) result.push({ ...color, display: color.value }) })
   return result
 }
@@ -196,7 +196,7 @@ export function penColorsForBoard(theme: BoardTheme, colors: ReadonlyArray<PenCo
  */
 export function fillColorsForBoard(theme: BoardTheme, colors: ReadonlyArray<PenColor>): BoardPenColor[] {
   if (theme === 'light') return colors.map((color) => ({ ...color, display: color.value }))
-  const result: BoardPenColor[] = [{ name: theme === 'chalk' ? 'Chalk fill' : 'Dark fill', value: DEFAULT_FILL, display: boardPalette(theme).fill }]
+  const result: BoardPenColor[] = [{ name: isChalkBoard(theme) ? 'Chalk fill' : 'Dark fill', value: DEFAULT_FILL, display: boardPalette(theme).fill }]
   CHALK_PEN_COLORS.forEach((color, index) => { if (index + 1 < colors.length) result.push({ ...color, display: color.value }) })
   return result
 }

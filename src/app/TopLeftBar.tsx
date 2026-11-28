@@ -3,10 +3,10 @@ import type { StorageInfo } from './useDocuments'
 import { PAGE_BACKGROUND_COLORS, type PageBackground } from '../pageBackground'
 import { titleToCommit } from '../documentFormat'
 import type { PageSpacing, PageTemplate } from '../pageTemplates'
-import { BOARD_STYLES, type BoardStyleId } from '../boardStyle'
+import { BOARD_STYLES, type BoardStyleId, type ChalkShade } from '../boardStyle'
 import { CANVAS_TYPES, type CanvasType } from '../canvasTypes'
 import { boardPickerState } from '../boardPicker'
-import { BoardStylePreview, CanvasPreview, PickerTile } from './BoardPreviews'
+import { BoardStylePreview, ChalkShadeSwatches, CanvasPreview, PickerTile } from './BoardPreviews'
 import { LaneControls, MarksControl } from './LaneControls'
 import type { LaneSettings } from '../canvasLanes'
 import type { MarkStrength } from '../pageTemplates'
@@ -30,7 +30,7 @@ export type TopLeftBarProps = {
   onCanvasType?: (type: CanvasType) => void
   /** Board style theme (src/boardStyle.ts); undefined = light. With `sketchy` it gives the picked board style. */
   board?: string
-  onBoardStyle?: (style: BoardStyleId, dark: boolean) => void
+  onBoardStyle?: (style: BoardStyleId, dark: boolean, shade?: ChalkShade) => void
   /** Mark strength of dots and lines ('faint' | 'bold'; undefined = normal) and the Lanes canvas settings. Both are saved per diagram. */
   marks?: string
   onMarks?: (strength: MarkStrength) => void
@@ -191,8 +191,8 @@ export function TopLeftBar(props: TopLeftBarProps) {
             <span className="menu-setting-label">Style</span>
             <div className="bp-tiles" role="group" aria-label="Board style">
               {BOARD_STYLES.map(({ id, label, description }) => (
-                <PickerTile key={id} label={label} title={`${label}: ${description}`} selected={picker.style === id} onClick={() => props.onBoardStyle?.(id, picker.dark)}>
-                  <BoardStylePreview style={id} dark={picker.dark} />
+                <PickerTile key={id} label={label} title={`${label}: ${description}`} selected={picker.style === id} onClick={() => props.onBoardStyle?.(id, picker.dark, picker.shade)}>
+                  <BoardStylePreview style={id} dark={picker.dark} shade={picker.shade} />
                 </PickerTile>
               ))}
             </div>
@@ -200,10 +200,10 @@ export function TopLeftBar(props: TopLeftBarProps) {
           <div className="menu-setting">
             <span className="menu-setting-label">Theme</span>
             {picker.chalk
-              ? <p className="menu-note">Chalkboard is always dark</p>
+              ? <><p className="menu-note">Chalkboard is always dark</p><ChalkShadeSwatches shade={picker.shade} touch={true} onShade={(shade) => props.onBoardStyle?.('chalk', false, shade)} /></>
               : <div className="menu-segments two" role="group" aria-label="Board theme">
                 {[{ dark: false, label: 'Light' }, { dark: true, label: 'Dark' }].map(({ dark, label }) => (
-                  <button key={label} className={`menu-segment${picker.dark === dark ? ' selected' : ''}`} type="button" aria-pressed={picker.dark === dark} onClick={() => props.onBoardStyle?.(picker.style, dark)}>{label}</button>
+                  <button key={label} className={`menu-segment${picker.dark === dark ? ' selected' : ''}`} type="button" aria-pressed={picker.dark === dark} onClick={() => props.onBoardStyle?.(picker.style, dark, picker.shade)}>{label}</button>
                 ))}
               </div>}
           </div>
