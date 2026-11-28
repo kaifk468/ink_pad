@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { PAGE_BACKGROUND_COLORS, type PageBackground } from '../pageBackground'
 import type { PageSpacing } from '../pageTemplates'
 import { BOARD_STYLES } from '../boardStyle'
@@ -8,7 +8,7 @@ import { BoardStylePreview, ChalkShadeSwatches, CanvasPreview, PickerTile } from
 import { LaneControls, MarksControl } from './LaneControls'
 import { filterMenuEntries, firstActionableEntry, type MenuSearchEntry } from './menuSearch'
 import { MenuSection } from './MenuSection'
-import { LayoutSwitch, PageSizePicker, pagePickerProps } from './PageSizePicker'
+import { LayoutSwitch, PageSizePicker, PrintMarginsRow, pagePickerProps } from './PageSizePicker'
 import { boardSummary, collapsibleSectionOf, isMenuSectionOpen, type MenuSections } from './menuSections'
 import { PAGE_LAYOUT_KEYWORDS, PAGE_PICKER_KEYWORDS, pageSummary } from '../pagePicker'
 import type { TopLeftBarProps } from './TopLeftBar'
@@ -182,8 +182,8 @@ export function DesktopMenuSheet(props: TopLeftBarProps & { sections: MenuSectio
                       {COLOURS.map(({ value, label }) => <button key={value} className={`ms-color${props.pageBackground === value ? ' selected' : ''}`} type="button" title={label} aria-label={`${label} sheet`} aria-pressed={props.pageBackground === value} style={{ backgroundColor: PAGE_BACKGROUND_COLORS[value] }} onClick={() => props.onPageBackground(value)} />)}
                     </div>}</div>
                 )
-                if (row.id === 'page-size') return <PageSizePicker key={row.id} variant="ms" touch={false} {...pagePickerProps(props)} />
                 if (row.id === 'page-layout') return <LayoutSwitch key={row.id} variant="ms" layout={props.pageLayout} onLayout={props.onPageLayout} />
+                if (row.id === 'page-size') return <Fragment key={row.id}><PageSizePicker variant="ms" touch={false} {...pagePickerProps(props)} /><PrintMarginsRow variant="ms" pageSpec={props.pageSpec} on={props.printMargins} onChange={props.onPrintMargins} /></Fragment>
                 return renderRow(row)
               })}
             </>

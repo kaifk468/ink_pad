@@ -157,7 +157,7 @@ test('wiring: both menus render the picker, the sheet row is searchable, the pal
   assert.match(picker, /if \(cancelRef\.current\) \{ cancelRef\.current = false; setDraft\(String\(value\)\); return \}/)
   assert.match(bar, /<MenuSection id="page" variant="menu"[^\n]*\n\s*<PageSizePicker variant="menu" touch=\{true\}/)
   assert.match(sheet, /id: 'page-size', section: 'Page', label: 'Page size', keywords: PAGE_PICKER_KEYWORDS/)
-  assert.match(sheet, /<PageSizePicker key=\{row\.id\} variant="ms" touch=\{false\}/)
+  assert.match(sheet, /<PageSizePicker variant="ms" touch=\{false\}/)
   assert.match(bar, /pageSpec\?: PageSpec/)
   assert.match(app, /pageSpec=\{pageSpec\}\s+onPageSize=\{setPageSize\}\s+pageLayout=\{pageLayout\}\s+onPageLayout=\{choosePageLayout\}\s+sheetEnlarged=\{sheetEnlarged\}/)
   assert.match(app, /id: 'page:size:custom', label: 'Page size: Custom…'[^\n]*setMenuTarget\('page'\); setMenuRequest/)

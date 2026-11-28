@@ -3,6 +3,7 @@ import {
   CUSTOM_LIMITS, choiceForTile, choiceWithCustomAxis, choiceWithOrient, hasOrientation, pagePreviewRect, pageTiles, type CustomAxis, type PageChoice, type PageTile,
 } from '../pagePicker'
 import { CUSTOM_STEP, normalizeCustom, type PageOrient, type SheetSize } from '../pageSize'
+import { printMarginsApply } from '../printMargins'
 import { PickerTile } from './BoardPreviews'
 import { enlargedNotice, pageChoiceOf, setPageSizeArgs } from '../pagePicker'
 import { chosenSheetSize, type PageSizeWord, type PageSpec } from '../pageSize'
@@ -17,6 +18,30 @@ export function pagePickerProps(props: { pageSpec?: PageSpec; sheetEnlarged?: bo
     notice: props.sheetEnlarged && choice.size ? enlargedNotice(spec) : undefined,
     onChange: (next: PageChoice) => { const [size, orient, custom] = setPageSizeArgs(next); props.onPageSize?.(size, orient, custom) },
   }
+}
+
+/** "Print margins" switch row (A4, A5 and Letter only): a per-device guide 0.5 in inside the page edge, screen only. */
+export function PrintMarginsRow(props: { variant: 'ms' | 'menu'; pageSpec?: PageSpec; on?: boolean; onChange?: (value: boolean) => void }) {
+  if (!props.onChange || !printMarginsApply(props.pageSpec?.size)) return null
+  const on = props.on === true
+  const toggle = () => props.onChange?.(!on)
+  const icon = <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1.5" /><rect x="7" y="6" width="10" height="12" strokeDasharray="2 2" /></svg>
+  if (props.variant === 'ms') {
+    return (
+      <button className="ms-row" type="button" role="switch" aria-checked={on} title="Print margins: a dashed guide 0.5 in inside the page edge (screen only)" onClick={toggle}>
+        {icon}
+        <span className="ms-text"><span className="ms-label">Print margins</span><span className="ms-desc">Dashed guide 0.5 in inside the page edge</span></span>
+        <span className={`ms-switch${on ? ' on' : ''}`} aria-hidden="true"><span /></span>
+      </button>
+    )
+  }
+  return (
+    <button className="menu-row menu-switch-row" type="button" role="switch" aria-checked={on} onClick={toggle}>
+      {icon}
+      <span className="menu-row-label menu-row-stack"><span>Print margins</span><span className="menu-row-sub">Dashed guide 0.5 in inside the page edge. Screen only</span></span>
+      <span className={`menu-switch${on ? ' on' : ''}`} aria-hidden="true"><span /></span>
+    </button>
+  )
 }
 
 /** 72x48 preview of a page size: a sheet-coloured rectangle in the real proportions of the page. */

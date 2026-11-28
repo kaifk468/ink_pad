@@ -1,3 +1,4 @@
+import { PRINT_MARGIN_UNITS, printMarginsApply, printMarginsVisible, readPrintMargins, writePrintMargins } from './printMargins'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { compactAfterErase } from './app/eraserCompaction'
@@ -547,6 +548,9 @@ function App() {
   const sheetWidthRef = useRef(sheetWidth)
   /** True while content outside the chosen page keeps the sheet larger than chosen (the picker says so). */
   const [sheetEnlarged, setSheetEnlarged] = useState(false)
+  // Print margin guide (round 14): a per-device screen-only switch, remembered in localStorage.
+  const [printMargins, setPrintMargins] = useState(() => { try { return readPrintMargins(window.localStorage) } catch { return false } })
+  const choosePrintMargins = (value: boolean) => { setPrintMargins(value); try { writePrintMargins(window.localStorage, value) } catch { /* not remembered */ } }
   const sheetEnlargedRef = useRef(false)
   /** The height the standard page had grown to; kept while a fixed size is chosen so switching back restores it. */
   const defaultSheetHeightRef = useRef(SHEET_MIN_HEIGHT)
@@ -6397,6 +6401,7 @@ function App() {
     { id: 'page:layout:separate', label: 'Page layout: Separate pages', group: 'Pages', keywords: 'page layout separate pages one at a time single', run: () => { choosePageLayout(undefined) } },
     ...(Object.keys(PAGE_SIZES) as Array<keyof typeof PAGE_SIZES>).flatMap((word) => (['portrait', 'landscape'] as const).map((orient) => ({ id: `page:size:${word}:${orient}`, label: `Page size: ${pageSizeLabel(word, orient)}`, group: 'Pages', keywords: `page size paper sheet ${word} ${PAGE_SIZES[word].label.toLowerCase()} ${orient} print slide`, run: () => { setPageSize(word, orient) } }))),
     { id: 'page:size:custom', label: 'Page size: Custom…', group: 'Pages', keywords: 'page size paper sheet custom width height dimensions menu', run: () => { setMenuTarget('page'); setMenuRequest((count) => count + 1) } },
+    ...(printMarginsApply(pageSpec.size) ? [{ id: 'view:printMargins', label: 'Print margins', group: 'View', keywords: 'paper print margin guide a4 letter a5 dashed', run: () => choosePrintMargins(!printMargins) }] : []),
     { id: 'view:fitPage', label: 'Fit page', group: 'View', keywords: 'zoom whole page sheet screen fit', run: fitPageView },
     { id: 'view:fitWidth', label: 'Fit width', group: 'View', keywords: 'zoom page width window fill scroll', run: fitWidthView },
     ...(['faint', 'normal', 'bold'] as const).map((strength) => ({ id: `setting:marks:${strength}`, label: `Marks: ${strength[0].toUpperCase()}${strength.slice(1)}`, group: 'Settings', keywords: 'marks dots lines strength projector contrast board', run: () => chooseMarkStrength(strength) })),
@@ -6765,6 +6770,7 @@ function App() {
           style={{ width: sheetWidth, height: sheetHeight, ...(chalkGrain ? ({ '--chalk-grain': chalkGrain } as CSSProperties) : null) }}
         >
           {canvasType === 'lanes' && laneHeaderLabels}
+          {printMarginsVisible(printMargins, pageSpec.size) && <div className="print-margins" style={{ inset: PRINT_MARGIN_UNITS, borderColor: palette.ink }} />}
         </div>
         <div className={`page-pill${pagePill.visible ? ' page-pill-visible' : ''}`} role="status" aria-live="polite">{pagePill.text}</div>
         <div ref={eraserCursorRef} className="eraser-cursor" aria-hidden="true" />
@@ -7009,6 +7015,8 @@ function App() {
           pageLayout={pageLayout}
           onPageLayout={choosePageLayout}
           sheetEnlarged={sheetEnlarged}
+          printMargins={printMargins}
+          onPrintMargins={choosePrintMargins}
           pageSpacing={pageSpacing}
           onPageSpacing={setPageSpacing}
           sketchy={sketchy}
