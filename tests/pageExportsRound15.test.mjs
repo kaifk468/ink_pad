@@ -118,15 +118,15 @@ test('status texts', () => {
 })
 
 test('all-pages PNG wiring: tile only with 2+ pages, one page drawn at a time into one canvas, existing exports kept', () => {
-  assert.equal((filePanel.match(/props\.pageCount >= 2 &&/g) ?? []).length, 2)
+  assert.equal((filePanel.match(/props\.pageCount >= 2 &&/g) ?? []).length, 4) // the all-pages tile and the Pages field, in both layouts
   assert.match(filePanel, /PNG \(all pages, one image\)/)
   assert.match(filePanel, /scaled to fit/)
   assert.match(docs, /const exportAllPagesPng = async/)
-  assert.match(docs, /drawSvgOnto\(ctx, exported\.svg, 0, layout\.tops\[index\]/)
+  assert.match(docs, /drawSvgOnto\(ctx, exported\.svg, 0, layout\.tops\[slot\]/)
   assert.match(docs, /fullSheet: true, transparent, items: snapshot\[index\]/)
   assert.match(docs, /tallPngFileName\(docMetaRef\.current\.title\)/)
-  assert.match(app, /onExportAllPagesPng=\{\(scale\) => void exportAllPagesPng\(scale\)/)
+  assert.match(app, /onExportAllPagesPng=\{\(scale\) => void exportAllPagesPng\(scale, exportPagesIndices\(\)\)/)
   assert.match(app, /pageCount=\{pageCount\}/)
   assert.match(docs, /writeZip\(pagePngZipEntries\(rendered\)\)/)
-  assert.match(app, /onExportPagesPng=\{\(scale\) => void exportPagesPng\(scale\)/)
+  assert.match(app, /onExportPagesPng=\{\(scale\) => void exportPagesPng\(scale, exportPagesIndices\(\)\)/)
 })

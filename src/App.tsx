@@ -137,6 +137,7 @@ import { DEFAULT_ZOOM, INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM, SHEET_HEIGHT, SHEET_MIN
 import { tallPngToastText } from './pagesTallPng'
 import { activeSwitchShift, pageBreakLabel, pageBreakLabelColor, pageIndexAtY, pageOffsetY, pagePillText, sameStackKey, stackBounds, stackSheetPages, stackStride, visibleStackPages, type StackKey } from './pageStack'
 import { itemBottom, sheetHeightForItems } from './sheetGrowth'
+import { PAGE_RANGE_ALL, parsePageRange, type PageRangeResult } from './pageRange'
 import { chosenSheetSize, effectiveSheetSize, EMPTY_PAGE_SPEC, isFixedPageSize, knownPageSize, pageSizeLabel, pageSpecFor, PAGE_SIZES, samePageSpec, stablePageSpec, standardSheetSize, type PageOrient, type PageSizeWord, type PageSpec } from './pageSize'
 import { MAX_PAGES, canAddPage, clampPageIndex, duplicatePageItems, duplicatedPageName, goToPageRows, insertPageAfter, insertPageAt, movePage, indexAfterMove, removePageAt, writeLastPage } from './pages'
 import { MoveUndoBar, PageControls, PageUndoBar } from './app/PageControls'
@@ -581,7 +582,11 @@ function App() {
   const pagesRef = useRef<Array<{ items: CanvasItem[]; history: CanvasSnapshotHistory | null; name?: string }>>([{ items: [], history: null }])
   const pageIndexRef = useRef(0)
   const [pageIndex, setPageIndex] = useState(0)
+  // The export dialog's "Pages" field (#406): remembered for the session only; one page means no field and every export is that page.
+  const [exportPagesText, setExportPagesText] = useState(PAGE_RANGE_ALL)
   const [pageCount, setPageCount] = useState(1)
+  const exportPagesRange = pageCount >= 2 ? parsePageRange(exportPagesText, pageCount, pageIndex) : ({ ok: true, indices: [0] } as PageRangeResult)
+  const exportPagesIndices = () => (pageCount >= 2 && exportPagesRange.ok ? exportPagesRange.indices : undefined)
   // Page names live in the page slots (name?: string); this only makes the screen redraw when one changes.
   const [, setPageNamesTick] = useState(0)
 
@@ -7470,7 +7475,7 @@ function App() {
         onCopyExcalidraw={inputMode === 'desktop' ? copyExcalidraw : undefined}
         onExportSvg={() => void exportSvgFile().then((error) => { if (inputMode === 'desktop') showToast(exportToastText('SVG', error)) })}
         onExportPng={(scale) => void exportPngFile(scale, undefined, inputMode === 'desktop').then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PNG', error)) })}
-        onExportPagesPdf={() => void exportPagesPdf().then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PDF', error)) })}
+        onExportPagesPdf={() => void exportPagesPdf(exportPagesIndices()).then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PDF', error)) })}
         transparent={transparentExport}
         onTransparentChange={setTransparentExport}
         onExportNotebookLm={() => void exportToNotebookLm()}
@@ -7479,8 +7484,11 @@ function App() {
         pdfPageNumbers={pdfPageNumbers}
         onPdfPageNumbersChange={setPdfPageNumbers}
         pageCount={pageCount}
-        onExportAllPagesPng={(scale) => void exportAllPagesPng(scale).then((result) => { if (inputMode === 'desktop') showToast(tallPngToastText(result.error, result.scaled)) })}
-        onExportPagesPng={(scale) => void exportPagesPng(scale).then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PNG', error)) })}
+        pagesText={exportPagesText}
+        onPagesTextChange={setExportPagesText}
+        pagesRange={exportPagesRange}
+        onExportAllPagesPng={(scale) => void exportAllPagesPng(scale, exportPagesIndices()).then((result) => { if (inputMode === 'desktop') showToast(tallPngToastText(result.error, result.scaled)) })}
+        onExportPagesPng={(scale) => void exportPagesPng(scale, exportPagesIndices()).then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PNG', error)) })}
         desktop={inputMode === 'desktop'}
       />}
       {PERFORMANCE_DIAGNOSTICS_ENABLED && performanceDiagnosticsOpen && <section id="inkpad-performance-panel" className="performance-panel" aria-label="Development performance diagnostics">

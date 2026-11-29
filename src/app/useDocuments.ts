@@ -1005,9 +1005,10 @@ export function useDocuments(host: DocumentHost) {
    * (board background and marks, or white when Transparent background is on). Pages are drawn one by one, yielding between them.
    * Returns an error message or null.
    */
-  const exportPagesPdf = async (): Promise<string | null> => {
+  const exportPagesPdf = async (only?: readonly number[]): Promise<string | null> => {
     const pageCount = hostRef.current.getPageItems().length
     if (!hasAnyItems()) return 'Nothing to export'
+    const chosen = only ?? Array.from({ length: pageCount }, (_, index) => index) // the Pages field (#406); footer numbers keep the original "n / N"
     try {
       await ensureTechLogosFor(hostRef.current.getPageItems().flat())
       const transparent = transparentExportRef.current
@@ -1021,7 +1022,7 @@ export function useDocuments(host: DocumentHost) {
       const footerOn = pdfPageNumbersRef.current
       const palette = boardPalette(transparent ? undefined : page.board)
       const footerInk = pdfFooterInk(palette.theme === 'light' ? null : palette.ink)
-      for (let index = 0; index < pageCount; index += 1) {
+      for (const index of chosen) {
         await new Promise<void>((resolve) => window.setTimeout(resolve, 0)) // let the UI breathe between pages
         const exported = getImageExport(index, { fullSheet: true, transparent, ...(fontCss ? { fontCss } : {}) })
         if (!exported) continue
@@ -1046,22 +1047,23 @@ export function useDocuments(host: DocumentHost) {
    * Saves one zip with page-1.png ... page-N.png, each drawn like the single PNG export of that page (cropped to the drawing,
    * board background and marks, scale and Transparent honoured). Pages are drawn one by one, yielding between them. Returns an error message or null.
    */
-  const exportPagesPng = async (scale: 1 | 2): Promise<string | null> => {
+  const exportPagesPng = async (scale: 1 | 2, only?: readonly number[]): Promise<string | null> => {
     if (pagesPngBusy || pagesPngRunningRef.current) return 'Already exporting'
     // Every page's items are taken now; the loop below draws these, whatever happens to the pages meanwhile.
     const snapshot = hostRef.current.getPageItems().map((items) => items.slice())
     const pageCount = snapshot.length
+    const chosen = (only ?? snapshot.map((_, index) => index)).filter((index) => index >= 0 && index < pageCount) // file names keep the original page numbers
     if (!hasAnyItems()) return 'Nothing to export'
     pagesPngRunningRef.current = true
     setPagesPngBusy(true)
     try {
       await persistNow().catch(() => undefined) // save the open diagram first: a big export can run the tab out of memory
-      await ensureTechLogosFor(snapshot.flat())
+      await ensureTechLogosFor(chosen.flatMap((index) => snapshot[index]))
       const transparent = transparentExportRef.current
-      const fontCss = usesExcalifont(snapshot.flat()) ? await loadExcalifontCss().catch(() => undefined) : undefined
+      const fontCss = usesExcalifont(chosen.flatMap((index) => snapshot[index])) ? await loadExcalifontCss().catch(() => undefined) : undefined
       const rendered: { pageIndex: number; png: Uint8Array }[] = []
-      for (let index = 0; index < pageCount; index += 1) {
-        setFileNotice(pagePngProgressText(index, pageCount))
+      for (const [done, index] of chosen.entries()) {
+        setFileNotice(pagePngProgressText(done, chosen.length))
         await new Promise<void>((resolve) => window.setTimeout(resolve, 0)) // let pen input and the UI breathe between pages
         const exported = getImageExport(index, { transparent, items: snapshot[index], ...(fontCss ? { fontCss } : {}) })
         if (!exported) continue
@@ -1088,19 +1090,20 @@ export function useDocuments(host: DocumentHost) {
    * matches). Each page is drawn like the PDF's full-sheet picture, one at a time, straight into one canvas; past the size caps the
    * picture is scaled down uniformly. Returns an error message or null, and whether it was scaled to fit.
    */
-  const exportAllPagesPng = async (scale: 1 | 2): Promise<{ error: string | null; scaled: boolean }> => {
+  const exportAllPagesPng = async (scale: 1 | 2, only?: readonly number[]): Promise<{ error: string | null; scaled: boolean }> => {
     if (pagesPngBusy || pagesPngRunningRef.current) return { error: 'Already exporting', scaled: false }
     const snapshot = hostRef.current.getPageItems().map((items) => items.slice())
-    const pageCount = snapshot.length
-    if (!hasAnyItems()) return { error: 'Nothing to export', scaled: false }
+    const chosen = (only ?? snapshot.map((_, index) => index)).filter((index) => index >= 0 && index < snapshot.length)
+    const pageCount = chosen.length // only the chosen pages are stacked (#406)
+    if (!hasAnyItems() || pageCount === 0) return { error: 'Nothing to export', scaled: false }
     pagesPngRunningRef.current = true
     setPagesPngBusy(true)
     let scaled = false
     try {
       await persistNow().catch(() => undefined) // save the open diagram first: a big export can run the tab out of memory
-      await ensureTechLogosFor(snapshot.flat())
+      await ensureTechLogosFor(chosen.flatMap((index) => snapshot[index]))
       const transparent = transparentExportRef.current
-      const fontCss = usesExcalifont(snapshot.flat()) ? await loadExcalifontCss().catch(() => undefined) : undefined
+      const fontCss = usesExcalifont(chosen.flatMap((index) => snapshot[index])) ? await loadExcalifontCss().catch(() => undefined) : undefined
       const sheet = currentSheet()
       const page = hostRef.current.getPage()
       const palette = boardPalette(transparent ? undefined : page.board)
@@ -1114,12 +1117,12 @@ export function useDocuments(host: DocumentHost) {
           const ctx = canvas.getContext('2d')
           if (!ctx) throw new Error('Canvas is not available.')
           if (gapFill) { ctx.fillStyle = gapFill; ctx.fillRect(0, 0, layout.width, layout.height) } // the gaps between pages follow the board
-          for (let index = 0; index < pageCount; index += 1) {
-            setFileNotice(tallPngProgressText(index, pageCount))
+          for (const [slot, index] of chosen.entries()) {
+            setFileNotice(tallPngProgressText(slot, pageCount))
             await new Promise<void>((resolve) => window.setTimeout(resolve, 0)) // let pen input and the UI breathe between pages
             const exported = getImageExport(index, { fullSheet: true, transparent, items: snapshot[index], ...(fontCss ? { fontCss } : {}) })
             if (!exported) continue
-            await drawSvgOnto(ctx, exported.svg, 0, layout.tops[index], layout.pageWidth, layout.pageHeight)
+            await drawSvgOnto(ctx, exported.svg, 0, layout.tops[slot], layout.pageWidth, layout.pageHeight)
           }
           const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => (result ? resolve(result) : reject(new Error('PNG encoding failed.'))), 'image/png'))
           return { blob, layout }

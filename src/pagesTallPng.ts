@@ -38,7 +38,7 @@ export type TallPngLayout = {
 }
 
 /**
- * Where every page goes. All `pageCount` pages are kept (blank ones too), so the numbering matches the diagram. The requested
+ * Where every page goes. `pageCount` is the number of pages stacked (all of them, blank ones too, or just the chosen range; tops[k] is the k-th stacked page). The requested
  * `scale` (1 or 2 pixels per sheet unit) is reduced uniformly when the picture would pass TALL_PNG_MAX_SIDE or TALL_PNG_MAX_PIXELS.
  */
 export function tallPngLayout(sheet: { width: number; height: number }, pageCount: number, gap: number, scale: number): TallPngLayout {

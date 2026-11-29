@@ -1113,6 +1113,15 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .app-shell[data-input-mode="desktop"] .versions-dialog .versions-open { min-height: 36px; border-radius: var(--ip-radius-control); }
 .app-shell[data-input-mode="desktop"] .versions-dialog .versions-detail { color: var(--ip-muted); }
 
+/* Export dialog: the shared "Pages" field of the multi-page exports (round 16, #406). */
+.export-pages-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.export-pages-label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.export-pages-label input { width: 9em; min-height: 36px; padding: 4px 8px; font: inherit; }
+.export-pages-label input[aria-invalid="true"] { border-color: #c0392b; }
+.export-pages-chip { min-height: 36px; padding: 4px 12px; font-size: 13px; }
+.export-pages-chip[aria-pressed="true"] { font-weight: 600; }
+.export-pages-error { flex-basis: 100%; margin: 0; color: #c0392b; }
+
 /* Desktop navigation sheet (docs/ui-design-brief.md section 8). Tablet keeps the .menu-panel dropdown above. */
 .app-shell[data-input-mode="desktop"] .ms-sheet { position: fixed; z-index: 6; left: 16px; top: 72px; bottom: 90px; display: flex; flex-direction: column; width: 320px; max-width: calc(100vw - 32px); box-sizing: border-box; overflow: hidden; border: 1px solid var(--ip-line); border-radius: var(--ip-radius-sheet); background: var(--ip-surface); color: var(--ip-text); box-shadow: var(--ip-shadow-3); animation: ms-in var(--ip-dur-sheet) var(--ip-ease-out) both; }
 @keyframes ms-in { from { opacity: 0; transform: translateX(var(--ip-slide-x, -16px)); } to { opacity: 1; transform: none; } }
