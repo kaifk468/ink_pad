@@ -165,3 +165,6 @@ Next (from round 6 walk and review): connecting boxes is still the biggest frict
 - Scroll-layout page pill on desktop sits at top 72px (under the bars), DM Sans 13px, 4px drop-in over 200ms; reduced motion = no movement.
 - Export dialog: disabled image tiles get a reason line; folds use a drawn chevron (rotates 90° in 160ms), never the browser triangle.
 - Next: dark chrome decision for Chalkboard/Dark; Export dialog height at 1024x700 (needs scroll to reach the fold); backup/restore dialog polish; review icon search and canvas-type picker when they land.
+
+## Round 12b (2026-11-29)
+- Export and Backup/Restore dialogs share one frame: header pinned with a hairline, body scrolls inside the dialog (scroll shadows), never the page; max-height 100dvh - 32px. Export is 560px, and 860px at windows >= 900px wide with Options + Diagram file on the left and the Image tiles on the right (fits 1024x700 without scrolling; the "Text and other apps" fold or a 5th tile scrolls inside). Backup is 480px with actions pinned in a footer (secondary left, primary accent right), settings-style radios, plan summary on surface-2. Close buttons are 36px with title "Close (Esc)". Chrome stays light on Chalkboard and Dark boards (checked at 1440x900 and 1024x700).

@@ -22,6 +22,10 @@ What got there: cached path is the only default (direct limit 0), the whole page
 
 ## Current Status — 2026-11-06
 
+### 2026-11-29 — Desktop UI round 12b: export and backup dialog fit (branch `ui-polish`)
+- Export dialog: pinned header, inner scrolling body, two-column layout at >= 900px; backup/restore dialog restyled to the same chrome with a pinned footer. Desktop only; tablet branch untouched; no saved-format change. Files: src/FilePanel.tsx, src/app/BackupDialog.tsx, src/app/desktop-panels.css.
+- Checks: headless Chromium at 1440x900 and 1024x700 on clean/chalkboard/dark, no console errors, no page scroll; shots in docs/ui-shots/2026-11-29-r12/ (before-*/after-*). `npm test` 2303/2303, `npm run build` ok. Not checked: restore preview/done steps with a real backup file visually, tablet.
+
 ### 2026-11-29 — Autonomous feature round 15: back to the normal mix, page follow-ups first (branch `desktop-20x`, synced to `ui-polish`)
 - Commits d0d5b09..(this entry). The round 13 / 14 page plan was complete, so this round returned to the normal mix. Candidates #375-#402, decisions and acceptance criteria are in docs/feature-backlog.md under "Round 15". Opus planned, merged by cherry-pick (no conflicts), reviewed and walked. Four Sonnet agents built in parallel worktrees, and two Sonnet agents fixed the review and walk findings.
 - Built (user problem → what the user can do):
