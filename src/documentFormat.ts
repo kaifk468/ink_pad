@@ -25,10 +25,10 @@ export type DocumentPageBackground = 'white' | 'warm' | 'blue' | 'yellow' | 'gre
 
 /**
  * Swimlane settings (page field `lanes`). Known fields are checked: `dir` a page word ('columns'; anything else draws as rows),
- * `count` an integer 2..8, `names` at most 8 cleaned names ('' keeps a lane's place), `fit` only `false` (the default, on, is not written).
+ * `count` an integer 2..8, `names` at most 8 cleaned names ('' keeps a lane's place), `fit` only `false` (the default, on, is not written), `tint` only `true` (the default, off, is not written).
  * Unknown keys from a newer InkPad are kept when their value is a short string, a finite number or a boolean.
  */
-export type DocumentLanes = { dir?: string; count?: number; names?: string[]; fit?: false; [unknownKey: string]: unknown }
+export type DocumentLanes = { dir?: string; count?: number; names?: string[]; fit?: false; tint?: true; [unknownKey: string]: unknown }
 
 export type InkPadDocument = {
   format: typeof DOCUMENT_FORMAT
@@ -193,9 +193,13 @@ export function cleanLanes(value: unknown, track = false): DocumentLanes | undef
     if (value.fit === false) out.fit = false
     else if (value.fit !== true) drop() // true is the default and is simply not written
   }
+  if (value.tint !== undefined) {
+    if (value.tint === true) out.tint = true
+    else if (value.tint !== false) drop() // false is the default and is simply not written
+  }
   let unknownKept = 0
   for (const [key, entry] of Object.entries(value)) {
-    if (key === 'dir' || key === 'count' || key === 'names' || key === 'fit') continue
+    if (key === 'dir' || key === 'count' || key === 'names' || key === 'fit' || key === 'tint') continue
     const safe = /^[a-zA-Z][a-zA-Z0-9-]{0,23}$/.test(key) && key !== '__proto__' && unknownKept < MAX_LANE_UNKNOWN_KEYS
       && ((typeof entry === 'string' && entry.length <= 100) || (typeof entry === 'number' && Number.isFinite(entry)) || typeof entry === 'boolean')
     if (safe) { out[key] = entry; unknownKept += 1 } else drop()

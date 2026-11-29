@@ -1,5 +1,5 @@
 import type { CanvasType } from './canvasTypes'
-import { LANE_BORDER_WIDTH, LANE_COLUMNS_HEADER_HEIGHT, LANE_ROWS_HEADER_WIDTH, laneDir, laneRects, laneSize, type LaneSettings } from './canvasLanes'
+import { LANE_BORDER_WIDTH, LANE_COLUMNS_HEADER_HEIGHT, LANE_ROWS_HEADER_WIDTH, laneDir, laneRects, laneSize, laneTint, type LaneSettings } from './canvasLanes'
 import { parseHex } from './colorUtils'
 
 export type PageTemplate = 'blank' | 'lined' | 'dotted'
@@ -10,7 +10,7 @@ export const PAGE_TEMPLATE_LINE_COLOR = '#aebfd8'
 /** Dots are a little fainter than before (#566477 faded about 20% towards white). */
 export const PAGE_TEMPLATE_DOT_COLOR = '#788392'
 /** Light-sheet mark colours; the board styles pass their own (dot, thin line, stronger line). */
-export type PageMarks = { dot: string; line: string; lineStrong: string; /** Notebook margin line (light default when missing). */ margin?: string }
+export type PageMarks = { dot: string; line: string; lineStrong: string; /** Notebook margin line (light default when missing). */ margin?: string; /** The board's ink colour (carried by board palettes); the lane tint is drawn from it. Light default when missing. */ ink?: string }
 export const PAGE_TEMPLATE_LINE_STRONG_COLOR = '#8197bb'
 export const PAGE_MARKS_LIGHT: PageMarks = { dot: PAGE_TEMPLATE_DOT_COLOR, line: PAGE_TEMPLATE_LINE_COLOR, lineStrong: PAGE_TEMPLATE_LINE_STRONG_COLOR }
 /** Notebook margin line on a light sheet (the dark and chalk boards bring their own muted red). */
@@ -48,6 +48,13 @@ function blendHex(from: string, to: string, amount: number): string {
 }
 
 /** `#rrggbb` as an rgba() string (the colour unchanged when it is not a hex colour). */
+/** The faint band of a tinted lane: the board's ink at 5% (dark ink on light sheets) or 7% (light ink on dark and chalk boards). Shared by the sheet layer, the minimap and the SVG export. */
+export function laneTintColor(ink: string | undefined): string {
+  const hex = parseHex(ink ?? '') ?? '#202124'
+  const light = (parseInt(hex.slice(1, 3), 16) * 299 + parseInt(hex.slice(3, 5), 16) * 587 + parseInt(hex.slice(5, 7), 16) * 114) / 1000 > 128
+  return colorWithAlpha(hex, light ? 0.07 : 0.05)
+}
+
 export function colorWithAlpha(color: string, alpha: number): string {
   const hex = parseHex(color)
   if (!hex) return color
@@ -64,7 +71,7 @@ export function adjustMarks(marks: PageMarks, strength: MarkStrength | string | 
   const toward = s === 'faint' ? sheetColor : inkColor
   const amount = s === 'faint' ? FAINT_BLEND : BOLD_BLEND
   const blend = (color: string) => blendHex(color, toward, amount)
-  return { dot: blend(marks.dot), line: blend(marks.line), lineStrong: blend(marks.lineStrong), ...(marks.margin !== undefined ? { margin: blend(marks.margin) } : { margin: blend(PAGE_MARGIN_COLOR) }) }
+  return { dot: blend(marks.dot), line: blend(marks.line), lineStrong: blend(marks.lineStrong), ...(marks.ink !== undefined ? { ink: marks.ink } : {}), ...(marks.margin !== undefined ? { margin: blend(marks.margin) } : { margin: blend(PAGE_MARGIN_COLOR) }) }
 }
 
 /** The marks a sheet draws with: the board's own (undefined = the light defaults) adjusted for the diagram's strength; Normal changes nothing. */
@@ -326,21 +333,26 @@ function buildPageTemplateCss(template: CanvasType, spacing: PageSpacing, marks:
     const size = laneSize(lanes, frame.width, frame.baseHeight)
     const tint = colorWithAlpha(marks.line, LANE_HEADER_ALPHA)
     const edge = (from: number) => `${marks.lineStrong} ${from}px, ${marks.lineStrong} ${from + LANE_BORDER_WIDTH}px, transparent ${from + LANE_BORDER_WIDTH}px`
+    // Tint lanes: a bottom layer tiled every two lanes, clear for the first and tinted for the second (slots 1, 3, ... keep alternating down a repeated rows sheet).
+    const band = laneTintColor(marks.ink)
+    const tinted = laneTint(lanes)
     if (laneDir(lanes) === 'columns') {
       return {
         backgroundImage: [
           `linear-gradient(to bottom, ${tint} ${LANE_COLUMNS_HEADER_HEIGHT}px, ${edge(LANE_COLUMNS_HEADER_HEIGHT)})`,
           `linear-gradient(to right, transparent ${size - LANE_BORDER_WIDTH}px, ${marks.lineStrong} ${size - LANE_BORDER_WIDTH}px)`,
+          ...(tinted ? [`linear-gradient(to right, transparent ${size}px, ${band} ${size}px)`] : []),
         ].join(', '),
-        backgroundSize: ['100% 100%', `${size}px 100%`].join(', '),
+        backgroundSize: ['100% 100%', `${size}px 100%`, ...(tinted ? [`${size * 2}px 100%`] : [])].join(', '),
       }
     }
     return {
       backgroundImage: [
         `linear-gradient(to right, ${tint} ${LANE_ROWS_HEADER_WIDTH}px, ${edge(LANE_ROWS_HEADER_WIDTH)})`,
         `linear-gradient(to bottom, transparent ${size - LANE_BORDER_WIDTH}px, ${marks.lineStrong} ${size - LANE_BORDER_WIDTH}px)`,
+        ...(tinted ? [`linear-gradient(to bottom, transparent ${size}px, ${band} ${size}px)`] : []),
       ].join(', '),
-      backgroundSize: ['100% 100%', `100% ${size}px`].join(', '),
+      backgroundSize: ['100% 100%', `100% ${size}px`, ...(tinted ? [`100% ${size * 2}px`] : [])].join(', '),
     }
   }
   return { backgroundImage: 'none', backgroundSize: 'auto' }
@@ -387,6 +399,10 @@ export function drawPageTemplateOverview(
     ctx.clip()
     const vertical = laneDir(lanes) === 'columns'
     const rects = laneRects(lanes, sheetWidth, pageRect.height / k, frame.baseHeight, frame.width)
+    if (laneTint(lanes)) {
+      ctx.fillStyle = laneTintColor(marks.ink)
+      for (const { slot, lane } of rects) if (slot % 2 === 1) ctx.fillRect(pageRect.x + lane.x * k, pageRect.y + lane.y * k, lane.width * k, lane.height * k)
+    }
     ctx.fillStyle = colorWithAlpha(marks.line, LANE_HEADER_ALPHA)
     for (const { header } of rects) ctx.fillRect(pageRect.x + header.x * k, pageRect.y + header.y * k, header.width * k, header.height * k)
     ctx.fillStyle = marks.lineStrong

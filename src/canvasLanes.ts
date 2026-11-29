@@ -15,7 +15,7 @@
 import { effectiveCanvasType, isExtraCanvasType } from './canvasTypes'
 import type { PageTemplate } from './pageTemplates'
 
-export type LaneSettings = { dir?: string; count?: number; names?: string[]; fit?: false }
+export type LaneSettings = { dir?: string; count?: number; names?: string[]; fit?: false; tint?: true }
 export type LaneDir = 'rows' | 'columns'
 export type Rect = { x: number; y: number; width: number; height: number }
 
@@ -74,6 +74,11 @@ export function laneFit(settings: LaneSettings | undefined | null): boolean {
   return settings?.fit !== false
 }
 
+/** "Tint lanes" is off unless the file says `tint: true`: every other lane (the 2nd, 4th, ...) gets a faint band. */
+export function laneTint(settings: LaneSettings | undefined | null): boolean {
+  return settings?.tint === true
+}
+
 /** Height of one lane in rows mode, and width of one lane in columns mode. */
 export function laneSize(settings: LaneSettings | undefined | null, sheetWidth: number = LANE_COLUMNS_WIDTH, baseHeight: number = LANE_ROWS_BASE_HEIGHT): number {
   return (laneDir(settings) === 'columns' ? sheetWidth : baseHeight) / laneCount(settings)
@@ -127,7 +132,7 @@ export function laneAt(settings: LaneSettings | undefined | null, sheetWidth: nu
 
 /** True when two lane settings draw the same lanes (used to skip re-rendering the names). */
 export function sameLanes(a: LaneSettings | undefined | null, b: LaneSettings | undefined | null): boolean {
-  if (laneDir(a) !== laneDir(b) || laneCount(a) !== laneCount(b) || laneFit(a) !== laneFit(b)) return false
+  if (laneDir(a) !== laneDir(b) || laneCount(a) !== laneCount(b) || laneFit(a) !== laneFit(b) || laneTint(a) !== laneTint(b)) return false
   const an = laneNames(a)
   const bn = laneNames(b)
   return an.every((name, index) => name === bn[index])
@@ -169,13 +174,14 @@ export function boundsWithLaneHeaders(bounds: Rect, lanes: LaneSettings | undefi
   return { x: 0, y: bounds.y, width: Math.max(0, right), height: bounds.height }
 }
 
-/** The lane setup a new diagram inherits: direction, count and fit only, never the lane names. Undefined when none is set. */
-export function laneSetupOnly<T extends { dir?: string; count?: number; fit?: false }>(lanes: T | undefined | null): { dir?: string; count?: number; fit?: false } | undefined {
+/** The lane setup a new diagram inherits: direction, count, fit and tint only, never the lane names. Undefined when none is set. */
+export function laneSetupOnly<T extends { dir?: string; count?: number; fit?: false; tint?: true }>(lanes: T | undefined | null): { dir?: string; count?: number; fit?: false; tint?: true } | undefined {
   if (!lanes) return undefined
-  const out: { dir?: string; count?: number; fit?: false } = {}
+  const out: { dir?: string; count?: number; fit?: false; tint?: true } = {}
   if (lanes.dir !== undefined) out.dir = lanes.dir
   if (lanes.count !== undefined) out.count = lanes.count
   if (lanes.fit === false) out.fit = false
+  if (lanes.tint === true) out.tint = true
   return Object.keys(out).length > 0 ? out : undefined
 }
 

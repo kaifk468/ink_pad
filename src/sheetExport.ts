@@ -15,8 +15,8 @@ import { connectorLabelFontSize, connectorLabelLayout } from './connectorLabel'
 import { isPlainRectangle, roundedCornerRadius } from './roundedCorners'
 import { connectorEndLabelFontSize, connectorEndLabelLayouts } from './connectorEndLabels'
 import { boardPalette } from './boardStyle'
-import { LANE_BORDER_WIDTH, laneDir, laneLabel, laneRects, type LaneSettings } from './canvasLanes'
-import { CORNELL_HEADER_Y, DEFAULT_SHEET_FRAME, NOTEBOOK_HEADER_Y, PAGE_MARGIN_COLOR, cornellCueX, cornellSummaryY, notebookMarginX, adjustMarks, colorWithAlpha, markStrength } from './pageTemplates'
+import { LANE_BORDER_WIDTH, laneDir, laneLabel, laneRects, laneTint, type LaneSettings } from './canvasLanes'
+import { CORNELL_HEADER_Y, DEFAULT_SHEET_FRAME, NOTEBOOK_HEADER_Y, PAGE_MARGIN_COLOR, cornellCueX, cornellSummaryY, notebookMarginX, adjustMarks, colorWithAlpha, laneTintColor, markStrength } from './pageTemplates'
 import { resolveItemForBoard } from './boardColors'
 
 /** What the sheet is ruled with: blank, lined, dotted (the template) or grid, isometric, cornell (the canvas types). */
@@ -355,6 +355,10 @@ function laneMarkup(lanes: LaneSettings | undefined, width: number, height: numb
   const tint = colorWithAlpha(marks.line, 0.22)
   const b = LANE_BORDER_WIDTH
   let out = ''
+  if (laneTint(lanes)) {
+    const band = laneTintColor(exportBoardInk ?? undefined)
+    for (const { slot, lane } of rects) if (slot % 2 === 1) out += `<rect x="${n(lane.x)}" y="${n(lane.y)}" width="${n(lane.width)}" height="${n(lane.height)}" fill="${band}"/>`
+  }
   for (const { header } of rects) out += `<rect x="${n(header.x)}" y="${n(header.y)}" width="${n(header.width)}" height="${n(header.height)}" fill="${tint}"/>`
   for (const { lane, header } of rects) {
     if (dir === 'columns') out += `<rect x="${n(lane.x + lane.width - b)}" y="0" width="${b}" height="${n(height)}" fill="${marks.lineStrong}"/><rect x="${n(lane.x)}" y="${n(header.height)}" width="${n(lane.width)}" height="${b}" fill="${marks.lineStrong}"/>`

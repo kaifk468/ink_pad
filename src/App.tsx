@@ -2779,6 +2779,7 @@ function App() {
     const merged: LaneSettings & Record<string, unknown> = { ...(pageLanesRef.current ?? {}), ...patch }
     if (merged.dir === 'rows') delete merged.dir
     if (merged.fit !== false) delete merged.fit // on is the default and is not written
+    if (merged.tint !== true) delete merged.tint // off is the default and is not written
     if (patch.names !== undefined) {
       const names = patch.names.slice(0, 8).map((name) => cleanPageName(name))
       while (names.length > 0 && names[names.length - 1] === '') names.pop()
