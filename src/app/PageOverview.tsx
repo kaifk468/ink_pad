@@ -17,13 +17,18 @@ type PageOverviewProps = {
   names: string[]
   /** Save a new name for the page (empty clears it). */
   onRename: (index: number, name: string) => void
+  /** Add a blank page in front of the page on screen. */
+  onInsertBefore: () => void
+  /** False at the page limit or while the page on screen is blank. */
+  canInsertBefore: boolean
+  insertBeforeHint: string
   onClose: () => void
 }
 
 const arrow = { viewBox: '0 0 24 24', width: 18, height: 18, 'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 
 /** Modal grid with a thumbnail and number for every page. Tap a tile to go there; the small arrows move that page earlier or later. Esc, the close button or a click outside closes it. */
-export function PageOverview({ count, current, loadThumbnail, onGo, onMove, names, onRename, onClose }: PageOverviewProps) {
+export function PageOverview({ count, current, loadThumbnail, onGo, onMove, names, onRename, onInsertBefore, canInsertBefore, insertBeforeHint, onClose }: PageOverviewProps) {
   // undefined = not drawn yet, null = blank page. Moving a page moves its picture too, so nothing is redrawn.
   const [pictures, setPictures] = useState<Array<string | null | undefined>>(() => Array.from({ length: count }, () => undefined))
   const loadRef = useRef(loadThumbnail)
@@ -67,6 +72,7 @@ export function PageOverview({ count, current, loadThumbnail, onGo, onMove, name
       <section className="file-panel page-overview" role="dialog" aria-modal="true" aria-label="Page overview">
         <header className="file-panel-header">
           <strong>Pages ({count})</strong>
+          <button type="button" className="page-overview-insert" title={insertBeforeHint} disabled={!canInsertBefore} onClick={onInsertBefore}>Insert page before</button>
           <button type="button" className="file-panel-close" aria-label="Close" title="Close (Esc)" onClick={onClose}>×</button>
         </header>
         <ul className="page-overview-grid">

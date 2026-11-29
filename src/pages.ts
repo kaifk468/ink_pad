@@ -128,3 +128,13 @@ export function duplicatePageItems(items: readonly CanvasItem[], counters: IdCou
   })
   return { items: copy, counters: pasted.counters, skipped }
 }
+
+/** Palette rows "Go to page n · name" for every page (#376). The keywords carry the number and the name so "page 7" or a name finds the row. */
+export function goToPageRows(names: readonly string[]): Array<{ id: string; label: string; keywords: string; index: number }> {
+  return names.map((name, index) => ({
+    id: `page:go:${index}`,
+    label: name ? `Go to page ${index + 1} · ${name}` : `Go to page ${index + 1}`,
+    keywords: `go page jump open ${index + 1} ${name}`.trim(),
+    index,
+  }))
+}

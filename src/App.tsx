@@ -44,10 +44,12 @@ import { boardFieldsFor, boardPalette, boardStyleOf, isDarkBoard, type BoardStyl
 import { boardCommands } from './boardPicker'
 import { resolveInk, resolveItemForBoard, setBoardFill, setBoardInk, sheetBorderColor, sheetColorForBoard } from './boardColors'
 import { canvasFieldsFor, effectiveCanvasType, type CanvasType } from './canvasTypes'
-import { laneDir, laneFit, laneLabel, lanesForSave, laneRects, type LaneSettings } from './canvasLanes'
+import { LANE_NAME_MAX_LENGTH, laneDir, laneFit, laneLabel, laneNames, lanesForSave, laneRects, type LaneSettings } from './canvasLanes'
+import { laneHeaderAt, laneNamesWith, pageLabelAt, pageLabelBox } from './inlineRename'
+import { InlineRenameInput } from './app/InlineRenameInput'
 import { laneFitDelta } from './laneFit'
 import { ruledBaselineY } from './ruledText'
-import { cleanPageName, getNextIds, normalizePageNames } from './documentFormat'
+import { MAX_PAGE_NAME_LENGTH, cleanPageName, getNextIds, normalizePageNames } from './documentFormat'
 import { FilePanel } from './FilePanel'
 import { COLORS, ERASER_SIZES, PERFORMANCE_DIAGNOSTICS_ENABLED, SHAPE_HOLD_JITTER_PX, UML_CONNECTOR_TOOLS, WIDTHS } from './app/appConfig'
 import { thinItems, thinStroke } from './strokeThinning'
@@ -134,7 +136,7 @@ import { DEFAULT_ZOOM, INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM, SHEET_HEIGHT, SHEET_MIN
 import { activeSwitchShift, pageBreakLabel, pageBreakLabelColor, pageIndexAtY, pageOffsetY, pagePillText, sameStackKey, stackBounds, stackSheetPages, stackStride, visibleStackPages, type StackKey } from './pageStack'
 import { itemBottom, sheetHeightForItems } from './sheetGrowth'
 import { chosenSheetSize, effectiveSheetSize, EMPTY_PAGE_SPEC, isFixedPageSize, knownPageSize, pageSizeLabel, pageSpecFor, PAGE_SIZES, samePageSpec, stablePageSpec, standardSheetSize, type PageOrient, type PageSizeWord, type PageSpec } from './pageSize'
-import { MAX_PAGES, canAddPage, clampPageIndex, duplicatePageItems, duplicatedPageName, insertPageAfter, insertPageAt, movePage, indexAfterMove, removePageAt, writeLastPage } from './pages'
+import { MAX_PAGES, canAddPage, clampPageIndex, duplicatePageItems, duplicatedPageName, goToPageRows, insertPageAfter, insertPageAt, movePage, indexAfterMove, removePageAt, writeLastPage } from './pages'
 import { MoveUndoBar, PageControls, PageUndoBar } from './app/PageControls'
 import { PageOverview } from './app/PageOverview'
 import { PenColors } from './app/PenColors'
@@ -389,6 +391,8 @@ function App() {
   // Step 11: the right-click menu (Desktop only), at the pointer in screen coordinates.
   // The pointer type of the latest canvas press: a double-tap by a finger or pen is not a mouse double-click.
   const lastPointerTypeRef = useRef('')
+  /** #382 Desktop inline rename: an input over a page label (scroll layout) or a lane header; screen position in canvas-stage pixels. */
+  const [inlineRename, setInlineRename] = useState<{ kind: 'page' | 'lane'; index: number; x: number; y: number; width: number; value: string } | null>(null)
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; lockedKey: string | null; shapesExpanded?: boolean; moreExpanded?: boolean } | null>(null)
   const contextMenuRef = useRef(contextMenu)
   contextMenuRef.current = contextMenu
@@ -830,6 +834,24 @@ function App() {
     resetInteractionState()
     pagesRef.current = insertPageAfter(pagesRef.current, pageIndexRef.current, { items: [], history: null })
     showPageSlot(pageIndexRef.current + 1)
+    scheduleAutosave()
+  }
+
+  /** #375 Insert page before: a blank page goes in front of the page on screen and is shown; the old page is now one number higher (names and undo histories stay with their pages). Same blank-current-page rule as addPage. */
+  const insertPageBefore = () => {
+    if (penBusy()) return
+    if (strokesRef.current.length === 0) return
+    if (!canAddPage(pagesRef.current.length)) {
+      setFileNotice(`A diagram can have up to ${MAX_PAGES} pages.`)
+      return
+    }
+    if (textEditorRef.current) commitTextEditor()
+    dismissDeletedPage()
+    stashCurrentPage()
+    resetInteractionState()
+    const at = pageIndexRef.current
+    pagesRef.current = insertPageAt(pagesRef.current, at, { items: [], history: null })
+    showPageSlot(at)
     scheduleAutosave()
   }
 
@@ -6059,6 +6081,18 @@ function App() {
     const rect = event.currentTarget.getBoundingClientRect()
     const point = screenToCanvasPoint({ x: event.clientX - rect.left, y: event.clientY - rect.top, pressure: 1 }, viewportRef.current)
     const routed = routeConnectors(strokesRef.current)
+    // Scroll layout: the "Page n · name" label above a sheet (it lies on the desk, outside every sheet) opens an inline name field.
+    if (scrollLayoutOn()) {
+      const labelPage = pageLabelAt(point, pageIndexRef.current, pagesRef.current.length, stackStrideNow(), (index) => pagesRef.current[index]?.name)
+      if (labelPage !== null) {
+        clickPairRef.current = null
+        clickBeforeRef.current = null
+        const view = viewportRef.current
+        const box = pageLabelBox(labelPage, pageIndexRef.current, stackStrideNow(), pagesRef.current[labelPage]?.name)
+        setInlineRename({ kind: 'page', index: labelPage, x: rect.left + view.offsetX + box.x * view.scale, y: rect.top + view.offsetY + box.y * view.scale, width: 260, value: pagesRef.current[labelPage]?.name ?? '' })
+        return
+      }
+    }
     const target = doubleClickTarget(routed, point, viewportRef.current.scale)
     const pair = clickPairRef.current
     const before = clickBeforeRef.current
@@ -6084,6 +6118,30 @@ function App() {
     if (shapeAction) {
       clickPairRef.current = null
       openShapeLabelAction(shapeAction)
+      return
+    }
+    // Lanes canvas: a lane header (the name band) opens an inline name field. Items on top of a header were handled above; the two clicks are put back like a label double-click.
+    const laneSlot = canvasType === 'lanes' ? laneHeaderAt(pageLanesRef.current, sheetWidthRef.current, sheetHeightRef.current, sheetFrameRef.current.baseHeight, sheetFrameRef.current.width, point) : null
+    if (laneSlot !== null && activePointerRef.current === null) {
+      if (before && before.owner === historyRef.current) {
+        historyRef.current.restore(before.history)
+        setCanUndo(historyRef.current.canUndo)
+        setCanRedo(historyRef.current.canRedo)
+        if (!clickItemsUnchanged(before.items, strokesRef.current)) {
+          strokesRef.current = before.items
+          setHasInk(strokesRef.current.length > 0)
+          reconcileSelectedItems()
+          scheduleAutosave()
+          renderAll()
+        }
+      }
+      const view = viewportRef.current
+      const header = laneRects(pageLanesRef.current, sheetWidthRef.current, sheetHeightRef.current, sheetFrameRef.current.baseHeight, sheetFrameRef.current.width).find((lane) => lane.index === laneSlot)?.header
+      if (header) {
+        const centreX = rect.left + view.offsetX + (header.x + header.width / 2) * view.scale
+        const centreY = rect.top + view.offsetY + (header.y + header.height / 2) * view.scale
+        setInlineRename({ kind: 'lane', index: laneSlot, x: Math.max(rect.left + 8, centreX - 90), y: centreY - 16, width: 180, value: laneNames(pageLanesRef.current)[laneSlot] ?? '' })
+      }
       return
     }
     const anyGesture = activePointerRef.current !== null || activeConnectorRef.current !== null || activeDragRef.current !== null || activeResizeRef.current !== null || activeRotateRef.current !== null || activeEndpointRef.current !== null || activeDividerRef.current !== null || activeLassoRef.current !== null || lassoDragRef.current !== null || textTapRef.current !== null || classTapRef.current !== null || activeObjectEraserRef.current !== null || minimapDragPointerRef.current !== null || umlToolboxDragRef.current !== null || mousePanRef.current !== null || activeMarqueeRef.current !== null || activeQuickRef.current !== null || touchNav.touchCount() > 0
@@ -6118,6 +6176,11 @@ function App() {
     if (textEditorRef.current || classBoxEditor) return
     if (activePointerRef.current !== null || activeDragRef.current !== null || activeResizeRef.current !== null || activeRotateRef.current !== null || activeEndpointRef.current !== null || lassoDragRef.current !== null || activeMarqueeRef.current !== null || touchNav.touchCount() > 0) return
     const rect = event.currentTarget.getBoundingClientRect()
+    // Scroll layout (#377): a right-click on another visible page makes that page active first (same switch as a left press, the view does not jump), then the menu acts on what is under the pointer.
+    if (scrollLayoutOn()) {
+      const pressedPage = pageIndexAtY(screenToCanvasPoint({ x: event.clientX - rect.left, y: event.clientY - rect.top, pressure: 1 }, viewportRef.current).y, pageIndexRef.current, pagesRef.current.length, sheetHeightRef.current, stackStrideNow())
+      if (pressedPage !== pageIndexRef.current && !stackSwitchBlocked()) switchStackPage(pressedPage, false)
+    }
     const point = screenToCanvasPoint({ x: event.clientX - rect.left, y: event.clientY - rect.top, pressure: 1 }, viewportRef.current)
     const routed = routeConnectors(strokesRef.current)
     const target = hitTarget(routed, point, viewportRef.current.scale)
@@ -6391,9 +6454,10 @@ function App() {
     { id: 'export:svg', label: 'Export SVG', group: 'Export', keywords: 'vector download', run: () => void exportSvgFile().then((error) => { if (error) showToast(error) }) },
     { id: 'view:presentPages', label: 'Present pages (slides: arrow keys or buttons step pages, each page fitted)', group: 'View', keywords: 'present slides slideshow talk pages fullscreen hide toolbars next previous', run: presentPages },
     { id: 'page:overview', label: 'Page overview', group: 'Pages', keywords: 'pages thumbnails grid reorder move jump', run: () => setPageOverviewOpen(true) },
+    { id: 'page:insertBefore', label: 'Insert page before this one', group: 'Pages', keywords: 'add new blank page front cover earlier', run: insertPageBefore },
     { id: 'page:duplicate', label: 'Duplicate page', group: 'Pages', keywords: 'copy page clone', run: duplicatePage },
     ...(currentSelectionKeys().size > 0 ? movePaletteEntries(pagesRef.current.map((slot) => slot.name ?? ''), pageIndexRef.current, canAddPage(pagesRef.current.length)).map((row) => ({ id: row.id, label: row.label, group: 'Pages', keywords: 'move selection send items to page', run: () => { moveSelectionToPageNow(row.target) } })) : []),
-    ...pagesRef.current.flatMap((slot, index) => (slot.name ? [{ id: `page:go:${index}`, label: `Go to page: ${slot.name}`, group: 'Pages', keywords: `jump open ${index + 1}`, run: () => goToPage(index) }] : [])),
+    ...goToPageRows(pagesRef.current.map((slot) => slot.name ?? '')).map((row) => ({ id: row.id, label: row.label, group: 'Pages', keywords: row.keywords, run: () => goToPage(row.index) })),
     { id: 'select:next', label: 'Select next item', group: 'Select', keywords: 'tab walk keyboard step forward reading order', run: () => { if (!walkTo(1) && !selectionMode) showToast('Switch to the Select tool first') } },
     { id: 'select:previous', label: 'Select previous item', group: 'Select', keywords: 'shift tab walk keyboard step back reading order', run: () => { if (!walkTo(-1) && !selectionMode) showToast('Switch to the Select tool first') } },
     ...(soleSelectedKey() !== null ? (['right', 'left', 'up', 'down'] as const).map((direction) => ({ id: `select:linked-${direction}`, label: `Select linked box: ${direction}`, group: 'Select', keywords: 'alt arrow walk neighbour connected keyboard', run: () => { if (!walkLinked(direction)) showToast('No linked box that way') } })) : []),
@@ -6864,6 +6928,20 @@ function App() {
           onLostPointerCapture={onPointerEnd}
           onPointerLeave={onPointerLeave}
         />
+        {inlineRename && inputMode === 'desktop' && (
+          <InlineRenameInput
+            key={`${inlineRename.kind}:${inlineRename.index}`}
+            x={inlineRename.x} y={inlineRename.y} width={inlineRename.width} value={inlineRename.value}
+            maxLength={inlineRename.kind === 'lane' ? LANE_NAME_MAX_LENGTH : MAX_PAGE_NAME_LENGTH}
+            label={inlineRename.kind === 'lane' ? `Lane ${inlineRename.index + 1} name` : `Name of page ${inlineRename.index + 1}`}
+            onSave={(raw) => {
+              if (inlineRename.kind === 'page') renamePage(inlineRename.index, raw)
+              else updateLanes({ names: laneNamesWith(pageLanesRef.current, inlineRename.index, raw) })
+              setInlineRename(null)
+            }}
+            onCancel={() => setInlineRename(null)}
+          />
+        )}
         {contextMenu && inputMode === 'desktop' && (() => {
           const hasSelection = selectedItemCount > 0 || hasSelectedRectangle
           const styleSource = soleStyleSource()
@@ -7020,7 +7098,7 @@ function App() {
           )}
         </aside>
         <aside className={`viewport-navigator${navigatorMinimized ? ' minimized' : ''}`} aria-label="Canvas navigation">
-          <PageControls index={pageIndex} count={pageCount} canAdd={canAddPage(pageCount) && hasInk} addHint={!canAddPage(pageCount) ? 'Page limit reached' : hasInk ? 'Add page after this one' : 'Write something on this page first'} onPrevious={() => goToPage(pageIndex - 1)} onNext={() => goToPage(pageIndex + 1)} onAdd={addPage} onDuplicate={duplicatePage} canDuplicate={canAddPage(pageCount)} duplicateHint={canAddPage(pageCount) ? 'Duplicate page: copy this page right after it' : 'Page limit reached'} onDelete={deletePage} onOverview={() => setPageOverviewOpen(true)} name={pagesRef.current[pageIndex]?.name ?? ''} desktop={inputMode === 'desktop'} />
+          <PageControls index={pageIndex} count={pageCount} canAdd={canAddPage(pageCount) && hasInk} addHint={!canAddPage(pageCount) ? 'Page limit reached' : hasInk ? 'Add page after this one' : 'Write something on this page first'} onPrevious={() => goToPage(pageIndex - 1)} onNext={() => goToPage(pageIndex + 1)} onAdd={addPage} onInsertBefore={inputMode === 'desktop' ? insertPageBefore : undefined} onDuplicate={duplicatePage} canDuplicate={canAddPage(pageCount)} duplicateHint={canAddPage(pageCount) ? 'Duplicate page: copy this page right after it' : 'Page limit reached'} onDelete={deletePage} onOverview={() => setPageOverviewOpen(true)} name={pagesRef.current[pageIndex]?.name ?? ''} desktop={inputMode === 'desktop'} />
           {navigatorMinimized ? (
             <button className="navigator-restore" type="button" aria-label="Show workspace map" title="Show workspace map" onClick={() => setNavigatorMinimized(false)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><rect x="7" y="8.5" width="6" height="5" rx="1"/></svg>
@@ -7213,7 +7291,7 @@ function App() {
           ? { type: selectedConnectorType, reversed: selectedConnectorReversed, routing: selectedConnectorRouting, hasLabel: selectedConnectorLabel, twoWay: selectedConnectorTwoWay, onTwoWay: setSelectedArrowEnds, onEditLabel: () => { if (selectedConnectorId !== null) editConnectorLabel(selectedConnectorId) }, canInsertBox: canInsertBoxNow(), onInsertBox: () => { insertBoxIntoSelectedConnector() }, onChange: changeSelectedConnectorType, onReverse: reverseSelectedConnector, onRouting: changeSelectedConnectorRouting, ...endLabelProps(selectedConnectorId) }
           : null}
       />
-      {pageOverviewOpen && <PageOverview count={pageCount} current={pageIndex} names={pagesRef.current.map((slot) => slot.name ?? '')} onRename={renamePage} loadThumbnail={renderPageThumbnail} onGo={(index) => { goToPage(index); setPageOverviewOpen(false) }} onMove={movePageTo} onClose={() => setPageOverviewOpen(false)} />}
+      {pageOverviewOpen && <PageOverview count={pageCount} current={pageIndex} names={pagesRef.current.map((slot) => slot.name ?? '')} onRename={renamePage} onInsertBefore={() => { insertPageBefore(); setPageOverviewOpen(false) }} canInsertBefore={canAddPage(pageCount) && hasInk} insertBeforeHint={!canAddPage(pageCount) ? 'Page limit reached' : hasInk ? `Add a blank page in front of page ${pageIndex + 1}` : 'Write something on this page first'} loadThumbnail={renderPageThumbnail} onGo={(index) => { goToPage(index); setPageOverviewOpen(false) }} onMove={movePageTo} onClose={() => setPageOverviewOpen(false)} />}
       {deletedPageNumber !== null && <PageUndoBar pageNumber={deletedPageNumber} onUndo={undoDeletePage} />}
       {moveUndoBar !== null && deletedPageNumber === null && <MoveUndoBar message={moveUndoBar.message} onUndo={undoMoveToPage} />}
       {findOpen && <FindBar query={findQuery} onQueryChange={changeFindQuery} count={findCount(findQuery)} index={findIndex} onNext={() => stepFind(1)} onPrevious={() => stepFind(-1)} onClose={closeFind} focusTick={findFocusTick} desktop={inputMode === 'desktop'} replaceOpen={findReplaceOpen} onToggleReplace={() => setFindReplaceOpen((open) => !open)} replacement={findReplacement} onReplacementChange={changeFindReplacement} onReplace={replaceCurrentFind} onReplaceAll={replaceAllFind} />}
