@@ -726,6 +726,24 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .app-shell[data-input-mode="desktop"] .backup-dialog .backup-choice input, .app-shell[data-input-mode="desktop"] .backup-dialog .backup-progress { accent-color: var(--ip-accent); }
 .app-shell[data-input-mode="desktop"] .backup-dialog .backup-choice label { min-height: 36px; }
 .app-shell[data-input-mode="desktop"] .backup-dialog .file-panel-actions button { min-height: 36px; border-radius: var(--ip-radius-control); }
+/* Selective restore (round 16, #404): tree list in the restore preview */
+.backup-dialog .backup-tree { margin-top: 12px; }
+.backup-dialog .backup-tree-tools { display: flex; gap: 8px; align-items: center; }
+.backup-dialog .backup-tree-filter { flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; font: inherit; border: 1px solid #c9ccd2; border-radius: 8px; }
+.backup-dialog .backup-tree-tools button { min-height: 44px; min-width: 56px; }
+.backup-dialog .backup-tree-summary { margin: 8px 0 4px; font-size: 13px; font-weight: 600; }
+.backup-dialog .backup-tree-list { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow: auto; border: 1px solid #e0e2e6; border-radius: 8px; }
+.backup-dialog .backup-tree-list li { padding-right: 8px; }
+.backup-dialog .backup-tree-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding-left: 8px; cursor: pointer; }
+.backup-dialog .backup-tree-row input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: #475fdb; }
+.backup-dialog .backup-tree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.backup-dialog .backup-tree-note { flex: none; font-size: 12px; color: #777c85; }
+.backup-dialog .backup-tree-row:focus-within { outline: 2px solid #475fdb; outline-offset: -2px; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-tree-filter { min-height: 36px; border-color: var(--ip-border, #c9ccd2); border-radius: var(--ip-radius-control); }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-tree-tools button { min-height: 36px; border-radius: var(--ip-radius-control); }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-tree-row { min-height: 32px; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-tree-row input { accent-color: var(--ip-accent); }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-tree-note { color: var(--ip-muted); }
 
 /* Dev-only (?debug=on): which drawing path is active and how much ink counts as visible. */
 .draw-readouts { position: absolute; left: 8px; bottom: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; pointer-events: none; z-index: 5; }

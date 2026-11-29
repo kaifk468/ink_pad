@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { BackupModel, ConflictRule, ReadBackupResult, RestorePlan, RestoreReport } from '../libraryBackup'
 import { BACKUP_EXTENSION } from '../libraryBackup'
+import { buildRestoreTree, folderState, selectAll, selectNone, selectionCounts, toggleDiagram, toggleFolder, visibleRows } from '../restoreSelection'
+import type { RestoreTree, TreeFolder } from '../restoreSelection'
 import type { BackupApi, BackupFolderScope, BackupJobResult, RestoreTarget } from './backupActions'
 
 export type BackupDialogMode = 'backup-download' | 'backup-folder' | 'restore-file' | 'restore-folder'
@@ -21,6 +23,39 @@ function IssueList({ title, items }: { title: string; items: Array<{ title: stri
   )
 }
 
+function FolderBox({ folder, state, label, onToggle }: { folder: TreeFolder; state: 'all' | 'some' | 'none'; label: string; onToggle: () => void }) {
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (ref.current) ref.current.indeterminate = state === 'some' }, [state])
+  return <label className="backup-tree-row"><input ref={ref} type="checkbox" checked={state === 'all'} onChange={onToggle} aria-label={`${folder.name} folder, ${label}`} /> <span className="backup-tree-name">{folder.name}</span><span className="backup-tree-note">{folder.diagrams === 1 ? '1 diagram' : `${folder.diagrams} diagrams`}</span></label>
+}
+
+/** The preview's tree: ticks, a name filter, All / None. Filtering only hides rows; ticks are kept. */
+function RestoreTreeList({ tree, selected, setSelected, entries, disabled }: { tree: RestoreTree; selected: ReadonlySet<string>; setSelected: (next: Set<string>) => void; entries?: Record<string, 'new' | 'existing' | 'refused'>; disabled: boolean }) {
+  const [filter, setFilter] = useState('')
+  const rows = useMemo(() => visibleRows(tree, filter), [tree, filter])
+  const counts = selectionCounts(tree, selected)
+  return (
+    <div className="backup-tree" role="group" aria-label="Choose what to restore">
+      <div className="backup-tree-tools">
+        <input type="search" className="backup-tree-filter" placeholder="Filter by name" aria-label="Filter diagrams and folders by name" value={filter} disabled={disabled} onChange={(event) => setFilter(event.target.value)} />
+        <button type="button" disabled={disabled} onClick={() => setSelected(selectAll(tree))}>All</button>
+        <button type="button" disabled={disabled} onClick={() => setSelected(selectNone())}>None</button>
+      </div>
+      <p className="backup-tree-summary" role="status">{counts.selected} of {counts.total} diagrams selected</p>
+      <ul className="backup-tree-list">
+        {rows.map(({ node, depth }) => (
+          <li key={node.id} style={{ paddingLeft: `${depth * 18}px` }}>
+            {node.kind === 'folder'
+              ? <FolderBox folder={node} state={folderState(node, selected)} label={folderState(node, selected)} onToggle={() => setSelected(toggleFolder(node, selected))} />
+              : <label className="backup-tree-row"><input type="checkbox" checked={selected.has(node.file)} disabled={disabled} onChange={() => setSelected(toggleDiagram(node.file, selected))} /> <span className="backup-tree-name">{node.title || 'Untitled'}</span>{entries?.[node.file] && <span className="backup-tree-note">{entries[node.file] === 'new' ? 'new' : entries[node.file] === 'existing' ? 'already there' : 'will not be restored'}</span>}</label>}
+          </li>
+        ))}
+        {rows.length === 0 && <li className="file-panel-hint">Nothing matches “{filter}”.</li>}
+      </ul>
+    </div>
+  )
+}
+
 /**
  * One dialog for the four Backup jobs. A job starts only from a button inside it (a fresh tap, which file and folder pickers need),
  * its buttons are disabled while it runs, and a job that is running cannot be started a second time.
@@ -34,6 +69,7 @@ export function BackupDialog({ mode, api, onClose, folder }: Props) {
   const [backup, setBackup] = useState<BackupModel | null>(null)
   const [target, setTarget] = useState<RestoreTarget>('current')
   const [conflict, setConflict] = useState<ConflictRule>('skip')
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [plan, setPlan] = useState<RestorePlan | null>(null)
   const [planError, setPlanError] = useState<string | null>(null)
   const [restoreResult, setRestoreResult] = useState<RestoreReport | null>(null)
@@ -84,6 +120,7 @@ export function BackupDialog({ mode, api, onClose, folder }: Props) {
     if (!result) { setStep('start'); return }
     if (!result.ok) { setError(result.error); setStep('error'); return }
     setBackup(result.backup)
+    setSelected(selectAll(buildRestoreTree(result.backup)))
     setStep('preview')
   }
   const readPicked = (file: File | undefined) => {
@@ -98,12 +135,14 @@ export function BackupDialog({ mode, api, onClose, folder }: Props) {
     if (!backup) return
     void begin(async () => {
       setStep('running')
-      setProgress({ done: 0, total: backup.diagrams.length })
-      setRestoreResult(await api.restore(backup, target, conflict, onProgress, () => cancelRef.current))
+      setProgress({ done: 0, total: selectedCount })
+      setRestoreResult(await api.restore(backup, target, conflict, onProgress, () => cancelRef.current, selected))
       setStep('done')
     })
   }
 
+  const tree = useMemo(() => (backup ? buildRestoreTree(backup) : null), [backup])
+  const selectedCount = tree ? selectionCounts(tree, selected).selected : 0
   const running = step === 'running'
   const targetLabel = target === 'browser' ? 'This browser' : api.storageLabel
   const targetBlocked = target === 'current' && api.locked
@@ -169,9 +208,10 @@ export function BackupDialog({ mode, api, onClose, folder }: Props) {
             {targetBlocked && <p className="file-panel-notice" role="alert">{api.storageLabel} needs you to reconnect first (Storage panel).</p>}
             {planError && <p className="file-panel-notice" role="alert">{planError}</p>}
             {!plan && !planError && <p className="file-panel-status" role="status">Checking {targetLabel}…</p>}
+            {tree && <RestoreTreeList tree={tree} selected={selected} setSelected={setSelected} entries={plan?.entries} disabled={running} />}
             {plan && (
               <div className="backup-plan" role="status">
-                <p><strong>{plural(plan.diagrams, 'diagram')}</strong> can be restored into {targetLabel}: <strong>{plan.toAdd}</strong> new, <strong>{plan.existing}</strong> already there.{plan.foldersToCreate > 0 ? ` ${plural(plan.foldersToCreate, 'folder')} will be created.` : ''}</p>
+                <p><strong>{plural(plan.diagrams, 'diagram')}</strong> in the backup can be restored into {targetLabel}: <strong>{plan.toAdd}</strong> new, <strong>{plan.existing}</strong> already there. Only the ticked ones are restored.{plan.foldersToCreate > 0 ? ` Folders that are not there yet are created as needed.` : ''}</p>
                 <IssueList title={`${plural(plan.refused.length, 'diagram')} will not be restored`} items={plan.refused} />
                 <IssueList title="Damaged in the backup (skipped)" items={plan.damaged} />
               </div>
@@ -183,7 +223,7 @@ export function BackupDialog({ mode, api, onClose, folder }: Props) {
               <label><input type="radio" name="backup-conflict" checked={conflict === 'overwrite-newer'} onChange={() => setConflict('overwrite-newer')} /> <span>Overwrite if the backup is newer</span></label>
             </fieldset>
             <div className="file-panel-actions">
-              <button type="button" className="file-panel-primary" disabled={!plan || targetBlocked || plan.diagrams === 0} onClick={startRestore}>Restore {plan ? plural(plan.diagrams, 'diagram') : ''}</button>
+              <button type="button" className="file-panel-primary" disabled={!plan || targetBlocked || selectedCount === 0} onClick={startRestore}>Restore {plan ? plural(selectedCount, 'diagram') : ''}</button>
               <button type="button" onClick={onClose}>Cancel</button>
             </div>
           </>
@@ -209,6 +249,7 @@ export function BackupDialog({ mode, api, onClose, folder }: Props) {
             <p className="storage-current" role="status">
               {restoreResult.cancelled ? 'Stopped. ' : ''}Restored into {targetLabel}: <strong>{restoreResult.created}</strong> added{restoreResult.overwritten > 0 ? <>, <strong>{restoreResult.overwritten}</strong> replaced by the newer backup</> : null}, <strong>{restoreResult.skipped}</strong> left as they were{restoreResult.foldersCreated > 0 ? `, ${plural(restoreResult.foldersCreated, 'folder')} created` : ''}.
             </p>
+            {restoreResult.notSelected > 0 && <p className="file-panel-hint">{plural(restoreResult.notSelected, 'diagram')} not selected (they stay in the backup).</p>}
             {restoreResult.stopped && <p className="file-panel-notice" role="alert">{restoreResult.stopped}</p>}
             {restoreResult.safetyCopies > 0 && <p className="file-panel-hint">{plural(restoreResult.safetyCopies, 'copy')} of the replaced versions were kept as “… (before restore)”.</p>}
             {restoreResult.starsFailed > 0 && <p className="file-panel-hint">{plural(restoreResult.starsFailed, 'star')} could not be set; star them again by hand.</p>}

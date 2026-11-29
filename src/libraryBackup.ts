@@ -3,6 +3,7 @@ import type { DocumentSummary, FolderRecord } from './documentStore'
 import { sanitizeName, stripCopySuffix, uniqueName } from './deviceStore'
 import { cleanFolderName } from './folderTree'
 import type { StorageBackend, UnlistedFile } from './storageBackend'
+import { scopeBackup } from './restoreSelection'
 import { ZIP_MAX_ENTRIES, ZipError, openZip, writeZip } from './zipStore'
 
 /**
@@ -639,10 +640,16 @@ export type RestorePlan = {
   toAdd: number
   refused: BackupIssue[]
   damaged: BackupIssue[]
+  /** Diagrams left out by the selection (0 when everything is selected). */
+  notSelected: number
+  /** What would happen to each selected diagram, by entry file key (the preview shows it per row). */
+  entries: Record<string, 'new' | 'existing' | 'refused'>
 }
 
 /** The preview shown before anything changes. Reads the target (list only) and never writes. */
-export async function planRestore(backup: BackupModel, target: StorageBackend, options: { yield?: () => Promise<void>; yieldEvery?: number } = {}): Promise<RestorePlan> {
+export async function planRestore(fullBackup: BackupModel, target: StorageBackend, options: { yield?: () => Promise<void>; yieldEvery?: number; selected?: ReadonlySet<string> } = {}): Promise<RestorePlan> {
+  const { backup, notSelected } = scopeBackup(fullBackup, options.selected)
+  const entries: RestorePlan['entries'] = {}
   const yieldNow = options.yield ?? defaultYield
   const yieldEvery = Math.max(1, Math.floor(options.yieldEvery ?? 25))
   const idx = await indexTarget(target)
@@ -663,16 +670,16 @@ export async function planRestore(backup: BackupModel, target: StorageBackend, o
     if (index > 0 && index % yieldEvery === 0) await yieldNow()
     const entry = backup.diagrams[index]
     const analysed = analyse(entry)
-    if ('refusal' in analysed) { refused.push({ title: entry.title, reason: analysed.refusal }); continue }
+    if ('refusal' in analysed) { refused.push({ title: entry.title, reason: analysed.refusal }); entries[entry.file] = 'refused'; continue }
     const folderId = entry.path.length === 0 ? null : folderIdFor.get(pathKey(entry.path.map((name) => name.toLowerCase()))) ?? undefined
-    if (folderId === undefined) { toAdd += 1; continue }
+    if (folderId === undefined) { toAdd += 1; entries[entry.file] = 'new'; continue }
     const key = docKey(target.kind, folderId, entry.title)
     const taken = used.get(key) ?? 0
-    if (taken < (idx.docs.get(key)?.length ?? 0)) { used.set(key, taken + 1); existing += 1 }
-    else if (taken - (idx.docs.get(key)?.length ?? 0) < (idx.suffixed.get(key)?.length ?? 0)) { used.set(key, taken + 1); existing += 1 } // "Plan (2)" on a device folder; the restore itself confirms by content
-    else toAdd += 1
+    if (taken < (idx.docs.get(key)?.length ?? 0)) { used.set(key, taken + 1); existing += 1; entries[entry.file] = 'existing' }
+    else if (taken - (idx.docs.get(key)?.length ?? 0) < (idx.suffixed.get(key)?.length ?? 0)) { used.set(key, taken + 1); existing += 1; entries[entry.file] = 'existing' } // "Plan (2)" on a device folder; the restore itself confirms by content
+    else { toAdd += 1; entries[entry.file] = 'new' }
   }
-  return { folders: paths.length, foldersToCreate, diagrams: backup.diagrams.length - refused.length, existing, toAdd, refused, damaged: backup.damaged }
+  return { folders: paths.length, foldersToCreate, diagrams: backup.diagrams.length - refused.length, existing, toAdd, refused, damaged: backup.damaged, notSelected, entries }
 }
 
 export const OPEN_NOW_REASON = 'Open now — close it and restore again'
@@ -688,6 +695,8 @@ export type RestoreOptions = {
   isCancelled?: () => boolean
   /** Ids in the target that must never be overwritten (the diagram open right now). */
   protectedIds?: Iterable<string>
+  /** Entry file keys to restore (and ticked empty-folder keys, see restoreSelection.ts). Undefined = everything. Unselected diagrams are never read or written. */
+  selected?: ReadonlySet<string>
 }
 export type RestoreReport = {
   created: number
@@ -707,6 +716,8 @@ export type RestoreReport = {
   notes: BackupIssue[]
   /** Copies saved as "<title> (before restore)" before an overwrite. */
   safetyCopies: number
+  /** Diagrams left out because they were not selected (they stay in the backup). */
+  notSelected: number
   /** Set when the run stopped early on an error that would hit every remaining diagram (sign-in expired, device full). */
   stopped?: string
 }
@@ -737,7 +748,8 @@ const timeOf = (value: string) => { const t = Date.parse(value); return Number.i
  * the diagram is not open or waiting to upload, and a copy of the current version could first be saved as "<title> (before restore)".
  * A failure is listed and never stops the rest, except one that would hit every diagram (sign-in expired, device full).
  */
-export async function restoreBackup(backup: BackupModel, target: StorageBackend, options: RestoreOptions = {}): Promise<RestoreReport> {
+export async function restoreBackup(fullBackup: BackupModel, target: StorageBackend, options: RestoreOptions = {}): Promise<RestoreReport> {
+  const { backup, notSelected } = scopeBackup(fullBackup, options.selected)
   const conflict = options.conflict ?? 'skip'
   const yieldNow = options.yield ?? defaultYield
   const sleep = options.sleep ?? defaultSleep
@@ -746,7 +758,7 @@ export async function restoreBackup(backup: BackupModel, target: StorageBackend,
   const protectedIds = new Set(options.protectedIds ?? [])
   const kind = target.kind
   const idx = await indexTarget(target)
-  const report: RestoreReport = { created: 0, overwritten: 0, skipped: 0, refused: [], failed: [], damaged: backup.damaged, folders: 0, foldersCreated: 0, starredIds: [], starsFailed: 0, cancelled: false, notes: [], safetyCopies: 0 }
+  const report: RestoreReport = { created: 0, overwritten: 0, skipped: 0, refused: [], failed: [], damaged: backup.damaged, folders: 0, foldersCreated: 0, starredIds: [], starsFailed: 0, cancelled: false, notes: [], safetyCopies: 0, notSelected }
   const retry = <T,>(work: () => Promise<T>) => withRetry(work, retries, sleep, 400, random)
 
   // 1. folders, parents first
