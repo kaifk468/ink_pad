@@ -3109,7 +3109,12 @@ function App() {
     if (!oneLayer) drawSheetBorders()
     ctx.save()
     ctx.beginPath()
-    ctx.rect(workspaceBoundsRef.current.x, workspaceBoundsRef.current.y, workspaceBoundsRef.current.width, workspaceBoundsRef.current.height)
+    // Vertical scroll: this clip stays on while the ink layer is copied below, so it spans every page of the stack (neighbour ink lives outside the active workspace).
+    if (stackActive) {
+      const stride = stackStrideNow()
+      const ws = workspaceBoundsRef.current
+      ctx.rect(ws.x, ws.y - pageIndexRef.current * stride, ws.width, ws.height + (pagesRef.current.length - 1) * stride)
+    } else ctx.rect(workspaceBoundsRef.current.x, workspaceBoundsRef.current.y, workspaceBoundsRef.current.width, workspaceBoundsRef.current.height)
     ctx.clip()
     routeConnectors(strokesRef.current).forEach((item) => {
       if (!selectedKeysRef.current.has(canvasItemKey(item))) return

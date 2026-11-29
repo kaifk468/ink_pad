@@ -392,8 +392,8 @@ button.menu-row:hover:not(:disabled), button.menu-row.selected { background: #f1
 .menu-row > svg { flex: 0 0 20px; width: 20px; height: 20px; fill: none; stroke: #5d626b; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .menu-row-label { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
 .menu-row-hint { flex: 0 1 auto; min-width: 0; overflow: hidden; color: #6a707c; font-size: 12px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-.menu-row-stack { display: flex; flex-direction: column; gap: 1px; }
-.menu-row-sub { color: #6a707c; font-size: 12px; font-weight: 500; }
+.menu-row-stack { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.menu-row-sub { color: #6a707c; font-size: 12px; font-weight: 500; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
 .menu-switch-row { min-height: 56px; }
 .menu-switch { position: relative; flex: 0 0 44px; width: 44px; height: 26px; border-radius: 13px; background: #cfd4dd; transition: background .15s; }
 .menu-switch > span { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: left .15s; }
