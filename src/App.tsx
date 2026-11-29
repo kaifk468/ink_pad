@@ -110,6 +110,7 @@ import { buildExcalidrawItems, excalidrawInsertMessage, isExcalidrawText } from 
 import type { ExcalidrawResult } from './excalidrawImport'
 import { isOwnClipboardText } from './systemPaste'
 import { freeInsertOffset } from './insertPlacement'
+import { pageListText } from './pageList'
 import { buildMermaidDiagram, isMermaidText, MAX_MERMAID_TEXT, mermaidInsertMessage } from './mermaidImport'
 import { DIAGRAM_TEMPLATES, buildTemplate } from './diagramTemplates'
 import { addUserTemplate, loadUserTemplates, newTemplateId, removeUserTemplate, saveUserTemplates, userTemplatesBlockedMessage, type UserTemplate } from './userTemplates'
@@ -5944,6 +5945,14 @@ function App() {
     return done
   }
 
+  /** #407 Insert page list: one ordinary text item, a line per page ("1. Contents"), at the view centre in the default text style. One undo step (insertPasted saves history). */
+  const insertPageList = () => {
+    if (penBusy()) return
+    const names = pagesRef.current.map((slot) => slot.name ?? '')
+    const label = createTextObject(1, 0, 0, pageListText(names, names.length), color, textSize, createTextMeasure(textSize, textFontId), textFontId)
+    if (insertTemplateItems([label], null, false)) showToast('Page list inserted')
+  }
+
   // Ctrl+Arrow with one plain or HLD shape selected: a new empty shape of the same kind in that direction, joined by an arrow. One undo step.
   const quickCreateShape = (direction: FlowDirection): boolean => {
     const keys = selectionKeysWithBox()
@@ -6487,6 +6496,7 @@ function App() {
     { id: 'view:presentPages', label: 'Present pages (slides: arrow keys or buttons step pages, each page fitted)', group: 'View', keywords: 'present slides slideshow talk pages fullscreen hide toolbars next previous', run: presentPages },
     { id: 'page:overview', label: 'Page overview', group: 'Pages', keywords: 'pages thumbnails grid reorder move jump', run: () => setPageOverviewOpen(true) },
     { id: 'page:insertBefore', label: 'Insert page before this one', group: 'Pages', keywords: 'add new blank page front cover earlier', run: insertPageBefore },
+    { id: 'page:list', label: 'Insert page list', group: 'Pages', keywords: 'contents table of contents index pages names text', run: insertPageList },
     { id: 'page:duplicate', label: 'Duplicate page', group: 'Pages', keywords: 'copy page clone', run: duplicatePage },
     ...(currentSelectionKeys().size > 0 ? movePaletteEntries(pagesRef.current.map((slot) => slot.name ?? ''), pageIndexRef.current, canAddPage(pagesRef.current.length)).map((row) => ({ id: row.id, label: row.label, group: 'Pages', keywords: 'move selection send items to page', run: () => { moveSelectionToPageNow(row.target) } })) : []),
     ...goToPageRows(pagesRef.current.map((slot) => slot.name ?? '')).map((row) => ({ id: row.id, label: row.label, group: 'Pages', keywords: row.keywords, run: () => goToPage(row.index) })),
@@ -7216,6 +7226,7 @@ function App() {
           onGridSnap={updateGridSnap}
           onShortcutHelp={() => setShortcutHelpOpen(true)}
           onCommandPalette={openPalette}
+          onInsertPageList={insertPageList}
           oneFingerPan={navigationSettings.oneFingerPan}
           onOneFingerPan={(value) => updateNavigationSettings({ oneFingerPan: value })}
           tapUndo={tapUndo}

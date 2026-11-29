@@ -25,6 +25,8 @@ export type TopLeftBarProps = {
   onShortcutHelp?: () => void
   /** Desktop only: opens the command palette (Help section of the menu sheet). */
   onCommandPalette?: () => void
+  /** #407 Page section: puts a text item listing every page on the current page. */
+  onInsertPageList?: () => void
   title: string
   /** Called with the cleaned new title when the name is edited in place in the bar. */
   onRenameTitle: (title: string) => void
@@ -292,6 +294,10 @@ export function TopLeftBar(props: TopLeftBarProps) {
             <PageSizePicker variant="menu" touch={true} {...pagePickerProps(props)} />
             <LayoutSwitch variant="menu" layout={props.pageLayout} onLayout={props.onPageLayout} />
             <PrintMarginsRow variant="menu" pageSpec={props.pageSpec} on={props.printMargins} onChange={props.onPrintMargins} />
+            {props.onInsertPageList && <button className="menu-row" type="button" onClick={() => { props.onInsertPageList?.(); setMenuOpen(false) }}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>
+              <span className="menu-row-label">Insert page list</span>
+            </button>}
           </MenuSection>
 
           <div className="menu-divider" role="separator" />
