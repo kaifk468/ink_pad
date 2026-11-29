@@ -2,6 +2,8 @@
 
 The memory between autonomous feature rounds. Every idea has a status: **done** (round and commit), **in progress** (next round finishes it first), **skipped** (and why), or **idea**. Never rebuild a done item; prefer items that extend earlier rounds.
 
+> Handoff note (2026-11-29): the scheduled feature job that wrote this file is disabled; development continues in other tools. Keep using this file the same way (status per row, acceptance criteria before coding, a result section per round). Newest round is at the bottom (Round 16). The open `idea` rows are summarised by value in `docs/HANDOFF.md` section 12. Row numbers continue from #428; new rounds should start at #429.
+
 Users: developers drawing HLD/LLD diagrams for study, design and interviews, on a Galaxy Tab with an S Pen and on a laptop with mouse and keyboard.
 
 Earlier work (before this file): desktop 20x round 2026-11-19 (docs/desktop-20x-plan.md: shortcut help, zoom keys, line style, arrowheads, layer order, align/distribute, sticky arrows, Ctrl+Arrow quick create, type inside shapes, copy as PNG, export selection, lock, right-click menu).

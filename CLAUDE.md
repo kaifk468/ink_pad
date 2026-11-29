@@ -1,8 +1,10 @@
 # InkPad: Claude Code instructions
 
+Claude Code only. The project moved to other tools on 2026-11-29: the tool-neutral rules are in AGENTS.md and the full guide is docs/HANDOFF.md. The model routing and sub-agent table below describes how the Claude-run rounds worked; other tools can ignore it.
+
 @AGENTS.md
 
-Read the **Current Status** section of `project-context.md` before starting work (not the whole file; it is long). Append a dated entry after significant work, as AGENTS.md says.
+Read `docs/HANDOFF.md`, then the **Current Status** section of `project-context.md` (newest entries first; not the whole file, it is long) before starting work. Append a dated entry after significant work, as AGENTS.md says.
 
 ## Model routing
 

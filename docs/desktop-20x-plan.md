@@ -1,3 +1,5 @@
+> Historical (2026-11-19). The desktop 20x items were built and later rounds are in `docs/feature-backlog.md`. Kept for the rules and reasoning. Start with `docs/HANDOFF.md`.
+
 # Desktop mode 20x usability plan (2026-11-19)
 
 Goal: make Desktop mode (mouse + keyboard, behind the Tablet/Desktop switch) far easier and faster to use for HLD diagrams. Usability only; no performance work.

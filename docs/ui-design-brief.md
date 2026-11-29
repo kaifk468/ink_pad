@@ -1,5 +1,7 @@
 # InkPad desktop design brief
 
+> Handoff note (2026-11-29): the scheduled UI/UX job that maintained this brief is disabled. The brief stays the visual rulebook for any UI work: follow it, and add a dated section when you change a decision. Open owner decision: dark chrome on Chalkboard/Dark boards. See `docs/HANDOFF.md`.
+
 Living document. Every UI round builds against it and updates it when a decision changes.
 Scope: **Desktop mode only** (`inputMode === 'desktop'`). Tablet mode is frozen and must not change.
 Created: 2026-11-27 (UI round 1). Owner can reverse any decision; reasons are recorded so that is easy.
