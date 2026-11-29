@@ -11,7 +11,7 @@ import { MenuSection } from './MenuSection'
 import { LayoutSwitch, PageSizePicker, PrintMarginsRow, pagePickerProps } from './PageSizePicker'
 import { boardSummary, collapsibleSectionOf, isMenuSectionOpen, type MenuSections } from './menuSections'
 import { PAGE_LAYOUT_KEYWORDS, PAGE_PICKER_KEYWORDS, pageSummary } from '../pagePicker'
-import type { TopLeftBarProps } from './TopLeftBar'
+import { BackupReminderRow, type TopLeftBarProps } from './TopLeftBar'
 
 const SPACINGS: Array<{ value: PageSpacing; label: string }> = [{ value: 'narrow', label: 'Narrow' }, { value: 'standard', label: 'Standard' }, { value: 'wide', label: 'Wide' }]
 const COLOURS: Array<{ value: PageBackground; label: string }> = [{ value: 'white', label: 'White' }, { value: 'warm', label: 'Warm' }, { value: 'blue', label: 'Blue' }, { value: 'yellow', label: 'Yellow' }, { value: 'green', label: 'Green' }]
@@ -129,6 +129,7 @@ export function DesktopMenuSheet(props: TopLeftBarProps & { sections: MenuSectio
           <input ref={searchRef} type="search" placeholder="Search menu" aria-label="Search menu" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={onSearchKey} autoComplete="off" spellCheck={false} />
         </label>
       </div>
+      {props.backupReminder && <BackupReminderRow reminder={props.backupReminder} onDone={() => onClose(false)} />}
       <div className="ms-body">
         {SECTIONS.map((name) => {
           const list = visible.filter((row) => row.section === name)

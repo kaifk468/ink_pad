@@ -86,6 +86,39 @@ export function lastBackupText(date: Date | null, now: Date = new Date()): strin
   return `Last backup ${days} days ago`
 }
 
+// ---- backup reminder (round 15, #380) -----------------------------------------------------------------------------------
+
+export const BACKUP_REMINDER_DAYS = 14
+export const BACKUP_SNOOZE_DAYS = 7
+const DAY_MS = 86_400_000
+export const backupSnoozeKey = (kind: string) => `inkpad.backupSnooze.${kind}`
+
+/** The snooze end for this storage on this device (null = not snoozed; anything unreadable is not snoozed). */
+export function readBackupSnooze(store: Pick<Storage, 'getItem'> | null, kind: string): Date | null {
+  try {
+    const raw = store?.getItem(backupSnoozeKey(kind))
+    if (!raw) return null
+    const date = new Date(raw)
+    return Number.isNaN(date.getTime()) ? null : date
+  } catch { return null }
+}
+/** "Later": hides the reminder for 7 days. */
+export function snoozeBackupReminder(store: Pick<Storage, 'setItem'> | null, kind: string, now: Date = new Date()): void {
+  try { store?.setItem(backupSnoozeKey(kind), new Date(now.getTime() + BACKUP_SNOOZE_DAYS * DAY_MS).toISOString()) } catch { /* only a convenience */ }
+}
+/**
+ * The notice for the hamburger menu, or null. Shown when the storage has diagrams, the last backup is missing or older than 14 days and
+ * the reminder is not snoozed. It only offers the existing backup action; nothing here starts a backup.
+ */
+export function backupReminder(input: { lastBackupAt: Date | null; now: Date; diagramCount: number; snoozedUntil?: Date | null }): { text: string } | null {
+  const { lastBackupAt, now, diagramCount, snoozedUntil } = input
+  if (!(diagramCount > 0)) return null
+  if (snoozedUntil && !Number.isNaN(snoozedUntil.getTime()) && snoozedUntil.getTime() > now.getTime()) return null
+  const valid = lastBackupAt && !Number.isNaN(lastBackupAt.getTime()) ? lastBackupAt : null
+  if (valid && now.getTime() - valid.getTime() <= BACKUP_REMINDER_DAYS * DAY_MS) return null
+  return { text: lastBackupText(valid, now) }
+}
+
 // ---- helpers -----------------------------------------------------------------------------------------------------------
 
 /** Folder id -> path of folder names from the top. A parent that is missing or loops ends the path there. */

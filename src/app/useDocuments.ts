@@ -23,7 +23,8 @@ import { TALL_PNG_SCALED_TEXT, tallPngFileName, tallPngGap, tallPngLayout, tallP
 import { boardPalette } from '../boardStyle'
 import { ensureTechLogosFor } from '../techLogos'
 import { copyAllBetweenBackends, createBrowserBackend, type StorageBackend } from '../storageBackend'
-import { lastBackupText, readLastBackup } from '../libraryBackup'
+import { notebookStarterDocument, type NotebookStarterId } from '../notebookStarters'
+import { backupReminder, lastBackupText, readBackupSnooze, readLastBackup, snoozeBackupReminder } from '../libraryBackup'
 import { storageLabel as storageLabelText } from '../StoragePanel'
 import { createBackupApi } from './backupActions'
 import type { SaveStatus } from '../FilePanel'
@@ -468,17 +469,18 @@ export function useDocuments(host: DocumentHost) {
     return true
   }
 
-  const blankDocument = (template?: DocumentPageTemplate, options?: NewDiagramOptions) => {
+  const blankDocument = (template?: DocumentPageTemplate, options?: NewDiagramOptions, starter?: NotebookStarterId) => {
     const page = hostRef.current.getPage()
+    if (options && starter) return notebookStarterDocument(starter, options, { background: page.background, spacing: page.spacing })
     if (options) return createDocument({ template: options.template, background: page.background, spacing: page.spacing, canvas: options.canvas, board: options.board, sketchy: options.sketchy, layout: options.layout, size: options.size, orient: options.orient, width: options.width, height: options.height, items: [] })
     return createDocument({ template: template ?? page.template, background: page.background, spacing: page.spacing, ...(template === undefined ? { canvas: page.canvas, ...(effectiveCanvasType(page.template, page.canvas) === 'lanes' ? { lanes: laneSetupOnly(page.lanes) } : {}) } : {}), items: [] })
   }
 
-  const newDiagram = async (template?: DocumentPageTemplate, options?: NewDiagramOptions) => {
+  const newDiagram = async (template?: DocumentPageTemplate, options?: NewDiagramOptions, starter?: NotebookStarterId) => {
     await persistNow()
     await flushCopy()
     setFileNotice(null)
-    applyDocument(null, blankDocument(template, options))
+    applyDocument(null, blankDocument(template, options, starter))
     void keeper.switchTo(null)
     writeCurrentId(null)
     void refreshLibrary()
@@ -557,8 +559,8 @@ export function useDocuments(host: DocumentHost) {
   }
 
   /** Start a blank diagram that will be saved inside the given folder (null = top level). */
-  const newDiagramIn = async (folderId: string | null, template?: DocumentPageTemplate, options?: NewDiagramOptions) => {
-    await newDiagram(template, options)
+  const newDiagramIn = async (folderId: string | null, template?: DocumentPageTemplate, options?: NewDiagramOptions, starter?: NotebookStarterId) => {
+    await newDiagram(template, options, starter)
     pendingFolderRef.current = folderId
   }
 
@@ -1404,6 +1406,12 @@ export function useDocuments(host: DocumentHost) {
   const [backupTick, setBackupTick] = useState(0)
   const backupStore = (() => { try { return window.localStorage } catch { return null } })()
   const lastBackupLine = backupTick >= 0 ? lastBackupText(readLastBackup(backupStore, storage.kind)) : ''
+  // Round 15: the menu reminder (never starts a backup). Uses the library list already in memory; recomputed after a backup or "Later".
+  const [snoozeTick, setSnoozeTick] = useState(0)
+  const backupReminderNotice = snoozeTick >= 0 && backupTick >= 0
+    ? backupReminder({ lastBackupAt: readLastBackup(backupStore, storage.kind), now: new Date(), diagramCount: library.length, snoozedUntil: readBackupSnooze(backupStore, storage.kind) })
+    : null
+  const snoozeBackupNotice = () => { snoozeBackupReminder(backupStore, storage.kind); setSnoozeTick((tick) => tick + 1) }
   const backupJobLockRef = useRef(false)
   const backupApi = createBackupApi({
     jobLock: backupJobLockRef,
@@ -1473,7 +1481,7 @@ export function useDocuments(host: DocumentHost) {
 
   return {
     loadForSearch, filePanelOpen, setFilePanelOpen, refreshLibrary, refreshLibraryIfStale, thumbnails, captureThumbnail, renderPageThumbnail, starredIds, toggleStar, docTitle, saveStatus, autosavePending, fileNotice, setFileNotice, library, folders, currentDocId,
-    storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine,
+    storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine, backupReminderNotice, snoozeBackupNotice,
     newDiagramIn, createFolder, renameFolder, deleteFolder, releaseFolderTarget, moveDiagram, moveFolder,
     scheduleAutosave, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram,
     exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, exportPagesPdf, exportPagesPng, exportAllPagesPng, pagesPngBusy, copyPngToClipboard, transparentExport, setTransparentExport, pdfPageNumbers, setPdfPageNumbers, exportToNotebookLm, exportBusy,

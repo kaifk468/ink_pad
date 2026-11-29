@@ -10,6 +10,7 @@ import { allSelected, deleteConfirmText, effectiveSelection, idsToMove, movedMes
 import type { PageTemplate } from '../pageTemplates'
 import { BOARD_STYLES, boardFieldsFor } from '../boardStyle'
 import { CANVAS_TYPES } from '../canvasTypes'
+import { NOTEBOOK_STARTERS, type NotebookStarterId } from '../notebookStarters'
 import { choiceWithLayout, choiceWithPage, loadNewDiagramChoice, newDiagramOptionsFor, saveNewDiagramChoice, type NewDiagramChoice, type NewDiagramOptions } from '../newDiagramChoice'
 import { BoardStylePreview, ChalkShadeSwatches, CanvasPreview, PickerTile } from './BoardPreviews'
 import { LayoutSwitch, PageSizePicker } from './PageSizePicker'
@@ -35,7 +36,7 @@ type HomeScreenProps = {
   showConnectHint: boolean
   onClose: () => void
   onOpenDiagram: (id: string) => void
-  onNewDiagram: (folderId: string | null, template: PageTemplate, options?: NewDiagramOptions) => void
+  onNewDiagram: (folderId: string | null, template: PageTemplate, options?: NewDiagramOptions, starter?: NotebookStarterId) => void
   onImportFile: (file: File) => void
   onCreateFolder: (name: string, parentId: string | null) => Promise<boolean> | void
   onRenameFolder: (id: string, name: string) => Promise<boolean> | void
@@ -450,6 +451,17 @@ export function HomeScreen(props: HomeScreenProps) {
                   }}>
                     <CanvasPreview type={type.id} board={boardFieldsFor(newChoice.style, newChoice.dark, newChoice.shade).board} />
                   </PickerTile>
+                ))}
+              </div>
+              <p className="home-new-heading">Notebook (tap one to create)</p>
+              <div className="home-new-starters" role="group" aria-label="Notebook starters">
+                {NOTEBOOK_STARTERS.map((starter) => (
+                  <button key={starter.id} type="button" className="home-new-starter" title={starter.description} onClick={() => {
+                    // Not remembered: the stored choice (and so Ctrl+N) stays the last board / canvas / page choice.
+                    setNewMenuOpen(false)
+                    const options = newDiagramOptionsFor(newChoice)
+                    props.onNewDiagram(here, options.template, options, starter.id)
+                  }}>{starter.label}</button>
                 ))}
               </div>
             </div>}

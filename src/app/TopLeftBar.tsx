@@ -85,6 +85,8 @@ export type TopLeftBarProps = {
   onOpenLibrary: () => void
   storage: StorageInfo
   onOpenStorage: () => void
+  /** Round 15: the backup reminder (null = none). "Back up now" opens the existing backup dialog; "Later" snoozes it 7 days. */
+  backupReminder?: { text: string; onBackUp: () => void; onLater: () => void } | null
   diagnostics: { enabled: boolean; open: boolean; onToggle: () => void; onFillTestInk: (targetPoints: number) => void; onRemoveTestInk: () => void }
 }
 
@@ -100,6 +102,17 @@ const PAGE_COLOR_CHOICES: Array<{ value: PageBackground; label: string }> = [
   { value: 'yellow', label: 'Yellow' },
   { value: 'green', label: 'Green' },
 ]
+
+/** The compact backup notice at the top of the menu (tablet panel and desktop sheet). Never backs up by itself. */
+export function BackupReminderRow({ reminder, onDone }: { reminder: NonNullable<TopLeftBarProps['backupReminder']>; onDone: () => void }) {
+  return (
+    <div className="menu-reminder" role="status">
+      <span className="menu-reminder-text">{reminder.text}</span>
+      <button type="button" className="menu-reminder-primary" onClick={() => { reminder.onBackUp(); onDone() }}>Back up now</button>
+      <button type="button" className="menu-reminder-later" onClick={() => reminder.onLater()}>Later</button>
+    </div>
+  )
+}
 
 /** Menu, Library button and the diagram title. The menu has three labelled groups (File, Page, Canvas) and Clear canvas apart at the bottom. */
 export function TopLeftBar(props: TopLeftBarProps) {
@@ -188,6 +201,7 @@ export function TopLeftBar(props: TopLeftBarProps) {
       <div ref={menuRef} className="menu-control">
         <button ref={menuButtonRef} className={`top-icon-button${menuRequested ? ' selected' : ''}`} type="button" aria-label="Menu" aria-haspopup="true" aria-expanded={menuRequested} title="File, page and canvas options" onClick={() => setMenuOpen((value) => !value)}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          {props.backupReminder && <span className="menu-reminder-dot" aria-hidden="true" />}
         </button>
         {menuRequested && desktop && <DesktopMenuSheet {...props} sections={sections} onClose={closeSheet} />}
         {menuOpen && <div className="menu-panel" role="group" aria-label="Menu">
@@ -197,6 +211,7 @@ export function TopLeftBar(props: TopLeftBarProps) {
             <span className={`menu-save-status${props.statusOk ? ' ok' : ''}`} role="status"><span aria-hidden="true" />{props.statusText}</span>
           </div>
 
+          {props.backupReminder && <BackupReminderRow reminder={props.backupReminder} onDone={() => setMenuOpen(false)} />}
           <div className="menu-section-title">File</div>
           <button className="menu-row library-row" type="button" onClick={() => { props.onOpenLibrary(); setMenuOpen(false) }}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>

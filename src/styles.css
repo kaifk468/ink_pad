@@ -1063,6 +1063,23 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .home-new-chooser .bp-tile.selected .bp-tile-sub { color: inherit; }
 @media (max-width: 420px) { .home-new-chooser .pp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
+/* Round 15 (#380): backup reminder row in the menu (tablet panel and desktop sheet) and the dot on the menu button. */
+.top-icon-button { position: relative; }
+.menu-reminder-dot { position: absolute; top: 7px; right: 7px; width: 9px; height: 9px; border-radius: 50%; background: #e0a72b; box-shadow: 0 0 0 2px #fff; }
+.menu-reminder { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 6px 8px; padding: 8px 10px; border: 1px solid #ecd9a6; border-radius: 10px; background: #fff7e0; color: #6b4a00; font-size: 13px; font-weight: 600; }
+.menu-reminder-text { flex: 1 1 100%; }
+.menu-reminder button { min-height: 44px; padding: 0 14px; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.menu-reminder-primary { border: 1px solid #b98512; background: #e0a72b; color: #2b1d00; }
+.menu-reminder-later { border: 1px solid #d3bd80; background: transparent; color: #6b4a00; }
+.app-shell[data-input-mode="desktop"] .menu-reminder button { min-height: 30px; padding: 0 10px; font-size: 13px; }
+.app-shell[data-input-mode="desktop"] .menu-reminder { margin: 6px 12px; }
+.app-shell[data-input-mode="desktop"] .menu-reminder-text { flex: 1 1 auto; }
+
+/* Round 15 (#383 / #384): notebook starters row in the new-diagram chooser. */
+.home-new-starters { display: flex; flex-wrap: wrap; gap: 8px; }
+.home-new-starter { min-height: 44px; padding: 0 14px; border: 1px solid var(--ip-line, #c9ced8); border-radius: 10px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.home-new-starter:hover { background: rgba(120, 130, 160, .12); }
+
 /* Desktop navigation sheet (docs/ui-design-brief.md section 8). Tablet keeps the .menu-panel dropdown above. */
 .app-shell[data-input-mode="desktop"] .ms-sheet { position: fixed; z-index: 6; left: 16px; top: 72px; bottom: 90px; display: flex; flex-direction: column; width: 320px; max-width: calc(100vw - 32px); box-sizing: border-box; overflow: hidden; border: 1px solid var(--ip-line); border-radius: var(--ip-radius-sheet); background: var(--ip-surface); color: var(--ip-text); box-shadow: var(--ip-shadow-3); animation: ms-in var(--ip-dur-sheet) var(--ip-ease-out) both; }
 @keyframes ms-in { from { opacity: 0; transform: translateX(var(--ip-slide-x, -16px)); } to { opacity: 1; transform: none; } }
@@ -1138,3 +1155,4 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .app-shell[data-input-mode="desktop"] .pp-tiles .bp-tile-sub { color: var(--ip-faint, var(--ip-muted)); }
 .app-shell[data-input-mode="desktop"] .pp-tiles .bp-tile.selected .bp-tile-sub { color: inherit; }
 @keyframes chrome-tip-in { from { opacity: 0; } to { opacity: 1; } } /* desktop chrome tooltip, src/app/desktop-dock.css */
+

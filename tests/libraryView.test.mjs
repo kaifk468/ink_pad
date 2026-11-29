@@ -75,8 +75,8 @@ test('choosing a canvas starts a diagram with that page style in the chosen fold
   assert.match(home, /props\.onNewDiagram\(here, options\.template, options\)/)
   assert.match(home, /role="dialog" aria-label="New diagram"/)
   assert.match(home, /if \(newMenuOpenRef\.current\) \{ setNewMenuOpen\(false\); newButtonRef\.current\?\.focus\(\) \}\s+else if [^/]*else closeRef\.current\(\)/)
-  assert.match(app, /onNewDiagram=\{\(folderId, template, options\) => \{[^}]*void newDiagramIn\(folderId, template, options\)/)
-  assert.match(hook, /const newDiagramIn = async \(folderId: string \| null, template\?: DocumentPageTemplate, options\?: NewDiagramOptions\) => \{\s+await newDiagram\(template, options\)/)
+  assert.match(app, /onNewDiagram=\{\(folderId, template, options, starter\) => \{[^}]*void newDiagramIn\(folderId, template, options, starter\)/)
+  assert.match(hook, /const newDiagramIn = async \(folderId: string \| null, template\?: DocumentPageTemplate, options\?: NewDiagramOptions, starter\?: NotebookStarterId\) => \{\s+await newDiagram\(template, options, starter\)/)
   assert.match(hook, /template: template \?\? page\.template/)
   // the File dialog's New diagram keeps the current page style
   assert.match(app, /onNew=\{\(\) => newFromRemembered\(\)\}/) // round 14: the remembered new-diagram choice

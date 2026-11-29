@@ -85,12 +85,12 @@ test('the Library chooser lists every canvas type and board style, creates on a 
 })
 
 test('the options reach the document: useDocuments creates it with them and App sets the hand font', () => {
-  assert.match(documents, /blankDocument = \(template\?: DocumentPageTemplate, options\?: NewDiagramOptions\)/)
+  assert.match(documents, /blankDocument = \(template\?: DocumentPageTemplate, options\?: NewDiagramOptions, starter\?: NotebookStarterId\)/)
   assert.match(documents, /canvas: options\.canvas, board: options\.board, sketchy: options\.sketchy/)
-  assert.match(documents, /newDiagram = async \(template\?: DocumentPageTemplate, options\?: NewDiagramOptions\)/)
-  assert.match(documents, /newDiagramIn = async \(folderId: string \| null, template\?: DocumentPageTemplate, options\?: NewDiagramOptions\)/)
-  assert.match(documents, /await newDiagram\(template, options\)/)
-  assert.match(app, /newDiagramIn\(folderId, template, options\)/)
+  assert.match(documents, /newDiagram = async \(template\?: DocumentPageTemplate, options\?: NewDiagramOptions, starter\?: NotebookStarterId\)/)
+  assert.match(documents, /newDiagramIn = async \(folderId: string \| null, template\?: DocumentPageTemplate, options\?: NewDiagramOptions, starter\?: NotebookStarterId\)/)
+  assert.match(documents, /await newDiagram\(template, options, starter\)/)
+  assert.match(app, /newDiagramIn\(folderId, template, options, starter\)/)
   assert.match(app, /newDiagramUsesHandFont\(options\) && textFontId !== 'excalifont'\) setTextFontId\('excalifont'\)/)
 })
 

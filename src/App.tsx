@@ -586,7 +586,7 @@ function App() {
 
   const {
     filePanelOpen, setFilePanelOpen, refreshLibrary, refreshLibraryIfStale, thumbnails, captureThumbnail, renderPageThumbnail, starredIds, toggleStar, docTitle, saveStatus, autosavePending, fileNotice, setFileNotice, library, folders, currentDocId,
-    storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine,
+    storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine, backupReminderNotice, snoozeBackupNotice,
     newDiagramIn, createFolder, renameFolder, deleteFolder, releaseFolderTarget, moveDiagram, moveFolder,
     loadForSearch, scheduleAutosave: scheduleAutosaveBase, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram,
     exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, exportPagesPdf, exportPagesPng, exportAllPagesPng, pagesPngBusy, copyPngToClipboard, transparentExport, setTransparentExport, pdfPageNumbers, setPdfPageNumbers, exportToNotebookLm, exportBusy,
@@ -7200,6 +7200,7 @@ function App() {
           onOpenLibrary={toggleLibrary}
           storage={storage}
           onOpenStorage={() => setStoragePanelOpen(true)}
+          backupReminder={backupReminderNotice ? { text: backupReminderNotice.text, onBackUp: () => { if (!backupApi.isBusy()) { setBackupFolder(null); setBackupDialog('backup-download') } }, onLater: snoozeBackupNotice } : null}
           diagnostics={{ enabled: PERFORMANCE_DIAGNOSTICS_ENABLED, open: performanceDiagnosticsOpen, onToggle: () => setPerformanceDiagnosticsOpen((open) => !open), onFillTestInk: fillTestInk, onRemoveTestInk: removeTestInk }}
         />
       )}
@@ -7398,11 +7399,11 @@ function App() {
         showConnectHint={storage.kind === 'browser'}
         onClose={() => setLibraryOpen(false)}
         onOpenDiagram={(id) => { setLibraryOpen(false); void openStoredDiagram(id) }}
-        onNewDiagram={(folderId, template, options) => {
+        onNewDiagram={(folderId, template, options, starter) => {
           setLibraryOpen(false)
           // Same as picking Sketch or Chalkboard on an open diagram: new text uses the hand-drawn font.
           if (newDiagramUsesHandFont(options) && textFontId !== 'excalifont') setTextFontId('excalifont')
-          void newDiagramIn(folderId, template, options)
+          void newDiagramIn(folderId, template, options, starter)
         }}
         onImportFile={(file) => void importDocumentFile(file)}
         onCreateFolder={(name, parentId) => createFolder(name, parentId)}
