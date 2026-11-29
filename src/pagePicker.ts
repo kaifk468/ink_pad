@@ -12,7 +12,7 @@ import { SHEET_HEIGHT, SHEET_WIDTH } from './viewport'
 export type PageTileId = 'current' | PageSizeWord
 /** What the picker shows as chosen. `size` undefined = Current. `orient` only for paper sizes, `custom` only for custom. */
 export type PageChoice = { size?: PageSizeWord; orient?: PageOrient; custom?: SheetSize }
-export type PageTile = { id: PageTileId; label: string; dims: SheetSize; /** "A4 · 1240 × 1754" */ caption: string; /** "1240 × 1754" */ sub: string; selected: boolean }
+export type PageTile = { id: PageTileId; label: string; dims: SheetSize; /** "A4 · 1240 × 1754" */ caption: string; /** "1240 × 1754" */ sub: string; /** Desktop caption in words people know: "210 × 297 mm", "16:9", "Grows" */ hint: string; selected: boolean }
 
 /** Tile order in every picker. */
 export const PAGE_TILE_IDS: PageTileId[] = ['current', 'wide', 'a4', 'a5', 'letter', 'slide', 'slide43', 'tall', 'custom']
@@ -52,12 +52,29 @@ export function pageTileDims(id: PageTileId, choice: PageChoice = {}): SheetSize
   return pageSizeDims(id, selected ? choice.orient : undefined)
 }
 
+const PAPER_HINTS: Partial<Record<PageTileId, [number, number, string]>> = { a4: [210, 297, 'mm'], a5: [148, 210, 'mm'], letter: [8.5, 11, 'in'] }
+
+/** Desktop tile caption (round 11 UI): paper in mm / inches following the shown orientation, slides as a ratio, the rest in a word. */
+export function pageTileHint(id: PageTileId, dims: SheetSize): string {
+  const paper = PAPER_HINTS[id]
+  if (paper) {
+    const [short, long, unit] = paper
+    return dims.width > dims.height ? `${long} × ${short} ${unit}` : `${short} × ${long} ${unit}`
+  }
+  if (id === 'slide') return dims.width >= dims.height ? '16:9' : '9:16'
+  if (id === 'slide43') return dims.width >= dims.height ? '4:3' : '3:4'
+  if (id === 'current') return 'Grows'
+  if (id === 'wide') return 'Big board'
+  if (id === 'tall') return 'Long page'
+  return `${dims.width} × ${dims.height}`
+}
+
 export function pageTiles(choice: PageChoice = {}): PageTile[] {
   return PAGE_TILE_IDS.map((id) => {
     const dims = pageTileDims(id, choice)
     const sub = `${dims.width} × ${dims.height}`
     const label = pageTileLabel(id)
-    return { id, label, dims, sub, caption: `${label} · ${sub}`, selected: (choice.size ?? 'current') === id }
+    return { id, label, dims, sub, hint: pageTileHint(id, dims), caption: `${label} · ${sub}`, selected: (choice.size ?? 'current') === id }
   })
 }
 

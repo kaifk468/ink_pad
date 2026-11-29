@@ -127,7 +127,7 @@ export function PageSizePicker(props: { choice: PageChoice; shown?: SheetSize; v
       <div className={c.setting}>
         <div className="bp-tiles pp-tiles" role="group" aria-label="Page size">
           {tiles.map((tile) => (
-            <PickerTile key={tile.id} label={tile.label} sub={tile.sub} title={tile.caption} selected={tile.selected} onClick={() => props.onChange(choiceForTile(tile.id, choice, props.shown))}>
+            <PickerTile key={tile.id} label={tile.label} sub={props.touch ? tile.sub : tile.hint} title={tile.caption} selected={tile.selected} onClick={() => props.onChange(choiceForTile(tile.id, choice, props.shown))}>
               <PagePreview tile={tile} />
             </PickerTile>
           ))}
