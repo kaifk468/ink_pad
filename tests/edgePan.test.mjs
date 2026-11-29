@@ -52,9 +52,32 @@ test('wiring: auto-pan is limited to non-touch edit drags and uses the normal vi
   assert.match(app, /const editDragActive = [\s\S]{0,200}activeStrokeRef\.current\) return false[\s\S]{0,700}activeMarqueeRef[\s\S]{0,200}!resize\.created[\s\S]{0,100}activeEndpointRef/)
   assert.match(app, /const trackEdgePan = [\s\S]{0,200}activeStrokeRef\.current \|\| !edgePanPointerAllowed\(event\.pointerType\) \|\| !editDragActive\(event\.pointerId\)/)
   assert.match(app, /edgePanStep\(pan\.state/)
-  assert.match(app, /applyViewportRef\.current\(panViewport\(before, -step\.dx, -step\.dy\)\)/)
+  assert.match(app, /applyViewportRef\.current\(panViewport\(before, -limited\.dx, -limited\.dy\)/)
   assert.match(app, /new PointerEvent\('pointermove'/)
   assert.match(app, /stackSwitchBlocked = \(\) => penBusy\(\) \|\| edgePanRef\.current !== null/)
   // not wired into the ink stroke path
   assert.doesNotMatch(app, /appendStrokeSample[^\n]*edgePan/)
+})
+
+test('arming needs a real drag, not a press', () => {
+  assert.equal(m.edgePanArmedByDistance(10, 10, 10, 10, 1), false)
+  assert.equal(m.edgePanArmedByDistance(10, 10, 12, 10, 1), false)
+  assert.equal(m.edgePanArmedByDistance(10, 10, 20, 10, 1), true)
+  assert.equal(m.edgePanArmedByDistance(10, 10, 12, 10, 0.5), false) // distance is measured on screen
+  assert.match(app, /const editDragStarted = [\s\S]{0,900}activeDragRef\.current\.moved[\s\S]{0,300}lassoDragRef\.current\.moved[\s\S]{0,300}resize\.moved[\s\S]{0,200}activeEndpointRef\.current\.dragged/)
+  assert.match(app, /if \(!editDragStarted\(event\.pointerId\)\) return/)
+})
+
+test('one redraw per pan frame, one rAF loop, scroll layout stops at the page edge', () => {
+  assert.match(app, /applyViewportRef\.current\(panViewport\(before, -limited\.dx, -limited\.dy\), false, true\)/)
+  assert.match(app, /if \(skipRender\) \{ activateByView\(\); return \}/)
+  assert.match(app, /if \(edgePanRef\.current !== pan\) return/)
+  const view = { scale: 1, offsetX: 0, offsetY: -100 }
+  const bounds = { x: 0, y: 0, width: 800, height: 1000 }
+  const size = { width: 1000, height: 600 }
+  // right edge of the page (800) is already on screen: no more pan right; the page bottom (900) is below the screen: pan down allowed
+  assert.deepEqual(m.edgePanStopAtBounds(10, 10, view, bounds, size), { dx: 0, dy: 10 })
+  // top edge (-100) is above the screen: pan up allowed; left edge (0) is on screen: no pan left
+  assert.deepEqual(m.edgePanStopAtBounds(-10, -10, view, bounds, size), { dx: 0, dy: -10 })
+  assert.deepEqual(m.edgePanStopAtBounds(0, 10, { ...view, offsetY: -500 }, bounds, size), { dx: 0, dy: 0 }) // bottom (500) on screen
 })

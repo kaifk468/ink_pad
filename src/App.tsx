@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from 'react-dom'
 import { compactAfterErase } from './app/eraserCompaction'
 import { createEraserStroke, eraserCursorDiameter, getEraserSweepPoints } from './eraserInput'
-import { edgePanPointerAllowed, edgePanStep, type EdgePanState } from './edgePan'
+import { edgePanArmedByDistance, edgePanPointerAllowed, edgePanStep, edgePanStopAtBounds, type EdgePanState } from './edgePan'
 import { alignMoves, applyMoves, canAlign, canCenterOnPage, centerOnPageMoves, type CenterOp, canDistribute, distributeMoves, type AlignOp, type DistributeOp } from './arrange'
 import { CONNECTOR_SNAP_TOLERANCE, arrowEndsChoice, setSelectedArrowsTwoWay, restrokeItems, selectionStrokeWidth, selectionHasOutlineWidth, selectionDash, setLineDash, hasLineDash, selectionArrowheads, selectionHasArrowheads, setArrowheads, reorderItems, type LayerMove, type LineDash, type Arrowheads, CanvasSnapshotHistory, itemCenter, angleFromCenter, hitRotateHandle, isRotatable, itemAngle, nearestConnectorAngle, rotateHandle, setItemAngle, snapAngle, createShapeBox, recolorItems, selectionColor, type ShapeKind, allCanvasItemKeys, isItemLocked, setItemsLocked, canvasItemKey, appendedItemsForRendering, canvasItemsForRendering, cloneCanvasItems, createConnector, deleteCanvasItemsByKey, detachConnectorsFromRectangles, getCanvasSelectionBounds, rotatedItemBounds, getRectangleResizeHandles, getResizedRectangleBounds, hitTestRectangleResizeHandle, resizeRectangleItems, resizeSelectedItems, resizeTextItem, reverseConnectorDirection, snapConnectorEndpoint, type SnappedConnectorEndpoint, translateSelectedItems, updateConnectorRelationship, updateConnectorRouting, type ConnectorRouting } from './canvasModel'
 import { QUICK_CONNECT_DOUBLE_CLICK_MS, TABLET_QUICK_CONNECT_TAP_SLOP_PX, hitQuickConnect, quickConnectButtons, quickConnectFits, quickConnectHeadEnds, quickConnectHint, type QuickConnectDirection } from './quickConnect'
@@ -324,7 +324,7 @@ function App() {
   const activeDividerRef = useRef<{ pointerId: number; rectangleId: number; which: InkBoxDivider; originalItems: CanvasItem[]; moved: boolean } | null>(null)
   const activeResizeRef = useRef<{ pointerId: number; rectangleId: number | null; selectedKeys: Set<string> | null; handle: RectangleResizeHandle; start: Point; originalBounds: RectangleBounds; originalItems: CanvasItem[]; moved: boolean; created?: boolean; labelKeys?: string[] } | null>(null)
   /** Edge auto-pan (mouse / pen edit drags only): the last pointer position of the drag and the rAF loop that pans the view while it rests at the canvas edge. */
-  const edgePanRef = useRef<{ pointerId: number; init: PointerEventInit; state: EdgePanState } | null>(null)
+  const edgePanRef = useRef<{ pointerId: number; init: PointerEventInit; state: EdgePanState; rafId?: number } | null>(null)
   /** A rotate-handle drag on the single selected label or plain shape. */
   const activeRotateRef = useRef<{ pointerId: number; key: string; originalItems: CanvasItem[]; moved: boolean } | null>(null)
   /** A drag or click on a handle of the single selected connector: `which` is an end, or the middle dot (a click toggles straight/elbow). `saved` = its one history step was recorded. `target` = box highlighted as the snap target. */
@@ -590,7 +590,8 @@ function App() {
   const [exportPagesText, setExportPagesText] = useState(PAGE_RANGE_ALL)
   const [pageCount, setPageCount] = useState(1)
   const exportPagesRange = pageCount >= 2 ? parsePageRange(exportPagesText, pageCount, pageIndex) : ({ ok: true, indices: [0] } as PageRangeResult)
-  const exportPagesIndices = () => (pageCount >= 2 && exportPagesRange.ok ? exportPagesRange.indices : undefined)
+  /** undefined = every page (one page); null = the typed range is invalid, so the export must not run. */
+  const exportPagesIndices = (): readonly number[] | undefined | null => (pageCount < 2 ? undefined : exportPagesRange.ok ? exportPagesRange.indices : null)
   // Page names live in the page slots (name?: string); this only makes the screen redraw when one changes.
   const [, setPageNamesTick] = useState(0)
 
@@ -611,6 +612,7 @@ function App() {
     loadDocument: (loaded, startPage, atPageTop) => {
       resetInteractionState()
       setInlineRename(null)
+      setExportPagesText(PAGE_RANGE_ALL) // a page range typed for another diagram means nothing here
       dismissDeletedPage()
       // Every page is cloned as plain data; the page to open on (the one you left, remembered on this device) becomes the live one.
       const loadedNames = normalizePageNames(loaded.pageNames, 1 + (loaded.pages?.length ?? 0))
@@ -3792,7 +3794,7 @@ function App() {
     springFrameRef.current = requestAnimationFrame(step)
   }
 
-  const applyViewport = (viewport: Viewport, gesture = false) => {
+  const applyViewport = (viewport: Viewport, gesture = false, skipRender = false) => {
     pinnedStackPageRef.current = null
     setInlineRename(null) // the rename field sits at a screen position: a moved view would leave it over the wrong label
     if (textEditorRef.current) commitTextEditor()
@@ -3820,6 +3822,7 @@ function App() {
       scheduleRender()
       return
     }
+    if (skipRender) { activateByView(); return } // edge auto-pan: the caller redraws once after its own move
     if (!activateByView()) renderAll()
   }
 
@@ -4963,6 +4966,16 @@ function App() {
       || (resize?.pointerId === pointerId && !resize.created)
       || activeEndpointRef.current?.pointerId === pointerId
   }
+  /** True once the gesture owned by this pointer has really begun moving (a press alone, or one jitter step, must not pan). */
+  const editDragStarted = (pointerId: number): boolean => {
+    const resize = activeResizeRef.current
+    const marquee = activeMarqueeRef.current
+    return (activeDragRef.current?.pointerId === pointerId && activeDragRef.current.moved)
+      || (lassoDragRef.current?.pointerId === pointerId && lassoDragRef.current.moved)
+      || (resize?.pointerId === pointerId && !resize.created && resize.moved)
+      || (activeEndpointRef.current?.pointerId === pointerId && activeEndpointRef.current.dragged)
+      || (marquee?.pointerId === pointerId && edgePanArmedByDistance(marquee.start.x, marquee.start.y, marquee.current.x, marquee.current.y, viewportRef.current.scale))
+  }
   const edgePanTick = () => {
     const pan = edgePanRef.current
     if (!pan) return
@@ -4971,14 +4984,20 @@ function App() {
     const rect = canvas.getBoundingClientRect()
     const step = edgePanStep(pan.state, pan.init.clientX ?? 0, pan.init.clientY ?? 0, rect, performance.now())
     pan.state = step.state
-    if (step.dx !== 0 || step.dy !== 0) {
+    // Scroll layout: the view may cross the whole stack but the dragged item stays on this page, so stop once this page's edge is on screen.
+    const limited = scrollLayoutOn() ? edgePanStopAtBounds(step.dx, step.dy, viewportRef.current, workspaceBoundsRef.current, rect) : { dx: step.dx, dy: step.dy }
+    if (limited.dx !== 0 || limited.dy !== 0) {
       const before = viewportRef.current
-      // The same setter the wheel uses; it clamps to the sheet / stack. The drag then re-runs with the same screen point (a new canvas point).
-      applyViewportRef.current(panViewport(before, -step.dx, -step.dy))
+      // The same setter the wheel uses (clamps to the sheet / stack) but without its own redraw: the drag re-runs with the same screen point (a new canvas point), then one frame is scheduled.
+      applyViewportRef.current(panViewport(before, -limited.dx, -limited.dy), false, true)
       const after = viewportRef.current
-      if (after.offsetX !== before.offsetX || after.offsetY !== before.offsetY) canvas.dispatchEvent(new PointerEvent('pointermove', { ...pan.init, bubbles: true, cancelable: true }))
+      if (after.offsetX !== before.offsetX || after.offsetY !== before.offsetY) {
+        canvas.dispatchEvent(new PointerEvent('pointermove', { ...pan.init, bubbles: true, cancelable: true }))
+        scheduleRender()
+      }
     }
-    requestAnimationFrame(edgePanTick)
+    if (edgePanRef.current !== pan) return // replaced meanwhile: the new pan owns its own loop
+    pan.rafId = requestAnimationFrame(edgePanTick)
   }
   /** Called for every move of a mouse / pen drag; starts the loop on the first edit-drag move. Not touch, and nothing runs while ink is being drawn. */
   const trackEdgePan = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -4986,8 +5005,11 @@ function App() {
     const init: PointerEventInit = { pointerId: event.pointerId, pointerType: event.pointerType, isPrimary: event.isPrimary, clientX: event.clientX, clientY: event.clientY, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, altKey: event.altKey, metaKey: event.metaKey, buttons: event.buttons, button: event.button, pressure: event.pressure }
     const pan = edgePanRef.current
     if (pan && pan.pointerId === event.pointerId) { pan.init = init; return }
-    edgePanRef.current = { pointerId: event.pointerId, init, state: { enteredAt: null } }
-    requestAnimationFrame(edgePanTick)
+    if (!editDragStarted(event.pointerId)) return // armed by the drag, not by the press
+    if (pan?.rafId != null) cancelAnimationFrame(pan.rafId)
+    const next: NonNullable<typeof edgePanRef.current> = { pointerId: event.pointerId, init, state: { enteredAt: null } }
+    edgePanRef.current = next
+    next.rafId = requestAnimationFrame(edgePanTick)
   }
 
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -7554,7 +7576,7 @@ function App() {
         onCopyExcalidraw={inputMode === 'desktop' ? copyExcalidraw : undefined}
         onExportSvg={() => void exportSvgFile().then((error) => { if (inputMode === 'desktop') showToast(exportToastText('SVG', error)) })}
         onExportPng={(scale) => void exportPngFile(scale, undefined, inputMode === 'desktop').then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PNG', error)) })}
-        onExportPagesPdf={() => void exportPagesPdf(exportPagesIndices()).then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PDF', error)) })}
+        onExportPagesPdf={() => { const only = exportPagesIndices(); if (only === null) return; void exportPagesPdf(only).then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PDF', error)) }) }}
         transparent={transparentExport}
         onTransparentChange={setTransparentExport}
         onExportNotebookLm={() => void exportToNotebookLm()}
@@ -7566,8 +7588,8 @@ function App() {
         pagesText={exportPagesText}
         onPagesTextChange={setExportPagesText}
         pagesRange={exportPagesRange}
-        onExportAllPagesPng={(scale) => void exportAllPagesPng(scale, exportPagesIndices()).then((result) => { if (inputMode === 'desktop') showToast(tallPngToastText(result.error, result.scaled)) })}
-        onExportPagesPng={(scale) => void exportPagesPng(scale, exportPagesIndices()).then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PNG', error)) })}
+        onExportAllPagesPng={(scale) => { const only = exportPagesIndices(); if (only === null) return; void exportAllPagesPng(scale, only).then((result) => { if (inputMode === 'desktop') showToast(tallPngToastText(result.error, result.scaled)) }) }}
+        onExportPagesPng={(scale) => { const only = exportPagesIndices(); if (only === null) return; void exportPagesPng(scale, only).then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PNG', error)) }) }}
         desktop={inputMode === 'desktop'}
       />}
       {PERFORMANCE_DIAGNOSTICS_ENABLED && performanceDiagnosticsOpen && <section id="inkpad-performance-panel" className="performance-panel" aria-label="Development performance diagnostics">

@@ -299,7 +299,14 @@ export function useDocuments(host: DocumentHost) {
   }
 
   /** #410 Badge of each diagram opened in this session, computed from the loaded document and shown on its Library card even before the diagram is saved again. Memory only. */
-  const loadedBadgesRef = useRef(new Map<string, PageBadgeInfo | undefined>())
+  const loadedBadgesByKindRef = useRef(new Map<string, Map<string, PageBadgeInfo | undefined>>())
+  /** The cache of the storage in use: ids from the browser, a device folder and Drive can collide, so each has its own map. */
+  const loadedBadges = () => {
+    const kind = backendRef.current.kind
+    let map = loadedBadgesByKindRef.current.get(kind)
+    if (!map) { map = new Map(); loadedBadgesByKindRef.current.set(kind, map) }
+    return map
+  }
 
   const refreshLibrary = async () => {
     const backend = backendRef.current
@@ -308,13 +315,13 @@ export function useDocuments(host: DocumentHost) {
       // show the last known list at once; the fresh one replaces it when it arrives
       try {
         const cached = await backend.listCached()
-        if (cached && backendRef.current === backend) { setLibrary(withLoadedBadges(cached.documents, loadedBadgesRef.current)); setFolders(cached.folders) }
+        if (cached && backendRef.current === backend) { setLibrary(withLoadedBadges(cached.documents, loadedBadges())); setFolders(cached.folders) }
       } catch { /* nothing cached */ }
     }
     try {
       const listed = await backend.list()
       if (backendRef.current !== backend) return
-      setLibrary(withLoadedBadges(listed.documents, loadedBadgesRef.current))
+      setLibrary(withLoadedBadges(listed.documents, loadedBadges()))
       setFolders(listed.folders)
       libraryListedAtRef.current = Date.now()
       void uploadLocalStars(backend, listed.documents)
@@ -407,8 +414,8 @@ export function useDocuments(host: DocumentHost) {
       const newId = await backend.save(previousId, saved, pendingFolderRef.current)
       if (backendRef.current !== backend) return // storage was switched while saving
       pendingFolderRef.current = null
-      loadedBadgesRef.current.delete(newId) // a saved diagram carries its own badge now
-      if (previousId) loadedBadgesRef.current.delete(previousId)
+      loadedBadges().delete(newId) // a saved diagram carries its own badge now
+      if (previousId) loadedBadges().delete(previousId)
       docIdRef.current = newId
       docMetaRef.current = { title: saved.title, createdAt: saved.createdAt }
       savedSignatureRef.current = signature
@@ -482,8 +489,8 @@ export function useDocuments(host: DocumentHost) {
       return stringifyDocument(loaded)
     })
     if (id) {
-      loadedBadgesRef.current.set(id, pageBadgeInfoOf(loaded.page))
-      setLibrary((current) => withLoadedBadges(current, loadedBadgesRef.current))
+      loadedBadges().set(id, pageBadgeInfoOf(loaded.page))
+      setLibrary((current) => withLoadedBadges(current, loadedBadges()))
     }
     docIdRef.current = id
     docMetaRef.current = { title: loaded.title, createdAt: loaded.createdAt }
@@ -1077,7 +1084,7 @@ export function useDocuments(host: DocumentHost) {
   const exportPagesPdf = async (only?: readonly number[]): Promise<string | null> => {
     const pageCount = hostRef.current.getPageItems().length
     if (!hasAnyItems()) return 'Nothing to export'
-    const chosen = only ?? Array.from({ length: pageCount }, (_, index) => index) // the Pages field (#406); footer numbers keep the original "n / N"
+    const chosen = (only ?? Array.from({ length: pageCount }, (_, index) => index)).filter((index) => index >= 0 && index < pageCount) // the Pages field (#406); footer numbers keep the original "n / N"
     try {
       await ensureTechLogosFor(hostRef.current.getPageItems().flat())
       const transparent = transparentExportRef.current

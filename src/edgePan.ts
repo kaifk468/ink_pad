@@ -36,3 +36,20 @@ export function edgePanStep(state: EdgePanState, clientX: number, clientY: numbe
   const v = edgePanVelocity(clientX, clientY, rect)
   return { state: { enteredAt }, dx: v.x, dy: v.y }
 }
+
+/** An edit drag arms the auto-pan only after it has really started (past its own movement threshold); a press held in the band must not pan. */
+export const EDGE_PAN_ARM_MOVE_PX = 4
+export const edgePanArmedByDistance = (startX: number, startY: number, curX: number, curY: number, scale: number, threshold = EDGE_PAN_ARM_MOVE_PX): boolean =>
+  Math.hypot(curX - startX, curY - startY) * scale > threshold
+
+/** Scroll layout: the view may pan across the whole stack, but the dragged item stays in the current page. Zero an axis once that page's edge in that direction is already on screen (view = canvas-to-screen scale and offset, size = canvas client size). */
+export function edgePanStopAtBounds(dx: number, dy: number, view: { scale: number; offsetX: number; offsetY: number }, bounds: { x: number; y: number; width: number; height: number }, size: { width: number; height: number }): { dx: number; dy: number } {
+  const left = bounds.x * view.scale + view.offsetX
+  const right = (bounds.x + bounds.width) * view.scale + view.offsetX
+  const top = bounds.y * view.scale + view.offsetY
+  const bottom = (bounds.y + bounds.height) * view.scale + view.offsetY
+  return {
+    dx: (dx > 0 && right <= size.width) || (dx < 0 && left >= 0) ? 0 : dx,
+    dy: (dy > 0 && bottom <= size.height) || (dy < 0 && top >= 0) ? 0 : dy,
+  }
+}

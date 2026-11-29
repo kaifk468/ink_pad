@@ -32,8 +32,8 @@ test('withLoadedBadges returns the same array when nothing changes', () => {
 
 test('wiring: opened diagram badge is cached in memory, applied to every library list, dropped on save', () => {
   const documents = read('app/useDocuments.ts')
-  assert.match(documents, /loadedBadgesRef\.current\.set\(id, pageBadgeInfoOf\(loaded\.page\)\)/)
-  assert.match(documents, /setLibrary\(withLoadedBadges\(listed\.documents, loadedBadgesRef\.current\)\)/)
-  assert.match(documents, /setLibrary\(withLoadedBadges\(cached\.documents, loadedBadgesRef\.current\)\)/)
-  assert.match(documents, /loadedBadgesRef\.current\.delete\(newId\)/)
+  assert.match(documents, /loadedBadges\(\)\.set\(id, pageBadgeInfoOf\(loaded\.page\)\)/)
+  assert.match(documents, /setLibrary\(withLoadedBadges\(listed\.documents, loadedBadges\(\)\)\)/)
+  assert.match(documents, /setLibrary\(withLoadedBadges\(cached\.documents, loadedBadges\(\)\)\)/)
+  assert.match(documents, /loadedBadges\(\)\.delete\(newId\)/)
 })
