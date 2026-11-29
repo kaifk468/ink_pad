@@ -1,0 +1,15 @@
+two pages: 2 / 2
+after insert before: 2 / 3
+after go to page 3: 3 / 3
+labels [{"t":"Page 1","x":92.90610122680664,"y":-1484.0831909179688,"vis":false},{"t":"Page 2","x":94.25475311279297,"y":-603.8400268554688,"vis":false},{"t":"Page 3","x":94.3438491821289,"y":276.40325927734375,"vis":true}]
+rename field open: 1
+labels after rename ["Page 1","Page 2","Page 3 · Deep dive"]
+right-click near top: before 3 / 3 Deep dive, after 2 / 3, menu 1
+tall png tile: 1, page numbers switch: 1
+tint control: 1
+reminder rows desktop: 1, dot: 1
+starter buttons: 2
+interview diagram: 1 / 4 Requirements
+reminder rows tablet: 1
+errors:
+

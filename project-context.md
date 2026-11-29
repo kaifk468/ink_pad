@@ -22,6 +22,54 @@ What got there: cached path is the only default (direct limit 0), the whole page
 
 ## Current Status — 2026-11-06
 
+### 2026-11-29 — Autonomous feature round 15: back to the normal mix, page follow-ups first (branch `desktop-20x`, synced to `ui-polish`)
+- Commits d0d5b09..(this entry). The round 13 / 14 page plan was complete, so this round returned to the normal mix. Candidates #375-#402, decisions and acceptance criteria are in docs/feature-backlog.md under "Round 15". Opus planned, merged by cherry-pick (no conflicts), reviewed and walked. Four Sonnet agents built in parallel worktrees, and two Sonnet agents fixed the review and walk findings.
+- Built (user problem → what the user can do):
+  1. **Adding a cover page needs a drag (#375).** "Insert page before this one" is in the palette, the page overview (header button, 44 px) and, on desktop, the page chip's right-click menu. Names and per-page undo are kept. It does nothing on a blank page and is disabled at 50 pages.
+  2. **Jumping in long notebooks (#376).** The palette lists "Go to page n · name" for every page.
+  3. **The context menu acted on the wrong page in scroll layout (#377).** A right-click on another visible page now makes that page active first, pinned like a left press. The view does not jump.
+  4. **Renaming hides in menus (#382).** On desktop, double-click a "Page n" label in scroll layout or a lane header to open an inline name field (Enter saves, Esc cancels). The tablet is unchanged.
+  5. **Printed stacks lose their order (#378).** A "Page numbers (PDF)" switch, remembered on the device, adds the title and "n / N" footer to each page of the page PDF. With the switch off the output is unchanged.
+  6. **Chats want one image (#379).** "PNG (all pages, one image)" stacks every page with a gap. It is capped at 16384 px per side and 16 M px, scaled to fit with a notice, and retried once at half size.
+  7. **Lanes look alike (#381).** A "Tint lanes" switch puts a faint band on every other lane, on all four boards, on the sheet layer (no per-stroke cost), the minimap and in SVG / PNG.
+  8. **Backups are forgotten (#380).** The menu (desktop sheet and tablet) shows "Never backed up" / "Last backup n days ago" with "Back up now" (opens the existing backup) and "Later" (7-day snooze per device and storage), and the menu button shows a dot. Nothing runs by itself.
+  9. **The same interview headings, written every time (#383).** The new-diagram chooser has a Notebook row. "Interview (4 pages)" creates the named pages Requirements / API and data / High-level design / Deep dive, each with a heading and prompts.
+  10. **Starting long notes (#384).** "Study notes (A4, scroll)" creates an A4 portrait, Lined, vertical-scroll diagram with page 1 named "Contents". Starters open at the page top and are not remembered for Ctrl+N.
+- **Saved format** (additive, version unchanged): the page's lanes settings gain an optional `tint: true`, written only on a lanes canvas. Missing means no tint, as before. `false` is dropped, and any other value is dropped and marks the parse lossy. Old files load and re-save unchanged (round-trip tests). The backup format is unchanged. New local keys: `inkpad.exportPdfPageNumbers`, `inkpad.backupSnooze.<kind>`.
+- **Opus review:**
+  - High: inserting a page from the overview renamed the shifted pages with stale names and autosaved the result.
+  - Medium: a right-click page switch could be undone by a pending settle or spring-back.
+  - Medium: the tall PNG cap was above iPad Safari's canvas limit.
+  - Lows: control characters in the PDF title, undo bars and the code editor on page insert, the rename field after a load or scroll, and the reminder recomputing on every render.
+  - All were fixed in a1020a7, except `tint: false` not being counted as lossy (no InkPad version ever wrote it).
+- **Walk findings, fixed in e429da8:**
+  - Starters opened on an empty-looking view.
+  - The reminder never showed until the library had been opened (it relied on the library list).
+  - All export tiles were disabled when the current page was blank, multi-page ones included.
+- **Checks:**
+  - `npm test`: 2297 pass, 0 fail. `npm run build`: ok.
+  - Headless Chromium on the production build (`scripts/round15-shots.cjs`, screenshots in `docs/ui-shots/2026-11-29-r15/`), desktop 1440x900 and tablet 1280x800. It walked: insert before (2/2 → 2/3); palette "go to page 3" (3/3); the page chip menu; the overview button; rename of a scroll label ("Page 3 · Deep dive"); right-click on the page above (3/3 → 2/3, menu open); the export dialog tiles; lane tints on Clean, Dark, Chalk green and Chalk black; the reminder in both menus with the dot; the chooser Notebook row; the Interview starter (1/4, heading on screen, overview shows 4 named pages); and Study notes on the tablet. No page or console errors.
+  - Download check: a 2-page Chalk black diagram exported as one PNG of 3536x4522 (scaled to fit at 2x, gap filled), and as a PDF with page numbers (2 pages, footer "Untitled diagram … 1 / 2" seen in a pdftoppm render).
+- **Performance** (`scripts/round14-perf.cjs`, headless, Raw, ?debug=on; not the tablet benchmark; unchanged from round 14):
+  - Separate pages: gap 17/17/17-50 ms, slow 0-1%, draw median 1.3-1.8 ms, page redraw worst 22 ms.
+  - Vertical scroll: gap 17/17/17-33 ms, slow 0-1%, draw median 1.1 ms, page redraw worst 22 ms.
+  - No pen, sheet or viewport code changed, apart from the context-menu page switch.
+- **Not verified on a real device or service:**
+  - The tall PNG on iPad Safari and the Galaxy Tab: memory, and whether the half-size retry is needed.
+  - Lane tint readability on the tablet screen.
+  - The reminder with real Drive storage. No Drive access in this job.
+  - Starter text size at Fit width on the tablet.
+  - The right-click page switch during a real trackpad spring-back.
+  - Double-click rename with a real mouse on a scaled display.
+- **Manual checklist for Kaif:**
+  1. Laptop, scroll layout: right-click a box on the page below → the page becomes active and Duplicate works. Double-click "Page 2" above a page, rename it, then press Enter.
+  2. Overview → Insert page before on a diagram with named pages → no names change.
+  3. Ctrl+K "page 3" → Go to page 3.
+  4. Export → turn on Page numbers → PDF (pages): footer on every page. Then PNG (all pages, one image) on a 5+ page diagram, on the laptop and on the tablet.
+  5. Lanes canvas → menu → Tint lanes On, on each board, including both chalk shades. Check pen colours on the bands.
+  6. Menu: the backup reminder appears (Drive storage). "Later" hides it; "Back up now" opens the backup.
+  7. Library → New diagram → Notebook → Interview, and Study notes on the tablet with the S Pen. Writing feels the same.
+
 ### 2026-11-29 — Autonomous feature round 14: pages part B, vertical scroll (branch `desktop-20x`, synced to `ui-polish`)
 - Commits 1f7893d..(this entry). Candidates #356-#374, decisions and acceptance criteria: docs/feature-backlog.md "Round 14" (also records the missing round 13 result). Opus planned, merged (cherry-picks, two small App.tsx / menu conflicts resolved by keeping both sides), reviewed and walked; three Sonnet agents built in parallel worktrees, one Sonnet agent fixed the review findings.
 - Built (user problem → what the user can do):
