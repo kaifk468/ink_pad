@@ -114,8 +114,9 @@ export function BackupDialog({ mode, api, onClose, folder }: Props) {
       <section className="file-panel export-dialog backup-dialog" role="dialog" aria-modal="true" aria-label={title} aria-busy={running}>
         <header className="file-panel-header">
           <strong className="export-dialog-title">{title}</strong>
-          <button type="button" className="file-panel-close" aria-label="Close" disabled={running} onClick={onClose}>×</button>
+          <button type="button" className="file-panel-close" aria-label="Close" title="Close (Esc)" disabled={running} onClick={onClose}>×</button>
         </header>
+        <div className="export-dialog-body backup-dialog-body">
 
         {step === 'start' && isBackup && (
           <>
@@ -230,6 +231,7 @@ export function BackupDialog({ mode, api, onClose, folder }: Props) {
             </div>
           </>
         )}
+        </div>
       </section>
     </div>
   )

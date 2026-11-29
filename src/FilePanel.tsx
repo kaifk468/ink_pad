@@ -98,11 +98,13 @@ export function FilePanel(props: FilePanelProps) {
         <section className="file-panel export-dialog" role="dialog" aria-modal="true" aria-labelledby="export-dialog-title">
           <header className="file-panel-header">
             <h2 id="export-dialog-title" className="export-dialog-title">Export</h2>
-            <button type="button" className="file-panel-close" aria-label="Close" onClick={closePanel}>×</button>
+            <button type="button" className="file-panel-close" aria-label="Close" title="Close (Esc)" onClick={closePanel}>×</button>
           </header>
+          <div className="export-dialog-body">
           <p className={`file-panel-status status-${props.saveStatus}`} role="status">{statusLabel(props.saveStatus, props.storage.kind)}</p>
           {props.notice && <p className="file-panel-notice" role="alert">{props.notice}</p>}
 
+          <div className="export-grid">
           <section className="export-section export-options" aria-labelledby="export-options-heading">
             <h3 id="export-options-heading">Options</h3>
             <div className="export-options-row">
@@ -125,7 +127,7 @@ export function FilePanel(props: FilePanelProps) {
             <p className="file-panel-hint">Transparent background also applies to Copy as PNG.</p>
           </section>
 
-          <section className="export-section" aria-labelledby="export-image-heading">
+          <section className="export-section export-images" aria-labelledby="export-image-heading">
             <h3 id="export-image-heading">Image</h3>
             <div className="export-tiles">
               <button type="button" ref={firstTileRef} className="export-tile" disabled={!props.canExport} onClick={() => props.onExportPng(pngScale)}>
@@ -162,7 +164,7 @@ export function FilePanel(props: FilePanelProps) {
             <p className="file-panel-hint">{props.canExport ? 'Images are cropped to your drawing. PDF (pages) keeps each whole page at its paper shape.' : 'Nothing on the board yet. Draw a shape or a line and these unlock.'}</p>
           </section>
 
-          <section className="export-section" aria-labelledby="export-file-heading">
+          <section className="export-section export-file" aria-labelledby="export-file-heading">
             <h3 id="export-file-heading">Diagram file</h3>
             <div className="export-file-row">
               <button type="button" onClick={props.onExportDocument}>Export .inkpad</button>
@@ -181,6 +183,7 @@ export function FilePanel(props: FilePanelProps) {
               />
             </div>
           </section>
+          </div>
 
           <details className="export-more">
             <summary>Text and other apps</summary>
@@ -203,6 +206,7 @@ export function FilePanel(props: FilePanelProps) {
             </div>
             <p className="file-panel-hint">Saves this diagram as one PDF (every page, pen strokes on plain white) in the “InkPad exports” folder of your Google Drive. Exporting again replaces that file, so NotebookLM keeps a single source. The first time, Google asks to let InkPad create files in your Drive.</p>
           </details>
+          </div>
         </section>
       </div>
     )

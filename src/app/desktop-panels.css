@@ -260,7 +260,7 @@
 /* ---------- Export dialog (desktop) ---------- */
 .app-shell[data-input-mode="desktop"] .export-dialog-backdrop { background: rgba(31, 33, 38, .32); }
 .app-shell[data-input-mode="desktop"] .export-dialog {
-  width: min(520px, 100%); max-height: min(88vh, 720px); padding: 20px 24px 24px; box-sizing: border-box;
+  display: flex; flex-direction: column; width: min(560px, 100%); max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); padding: 0; overflow: hidden; box-sizing: border-box;
   background: var(--ip-surface); color: var(--ip-text); border: 1px solid var(--ip-line); border-radius: var(--ip-radius-sheet); box-shadow: var(--ip-shadow-3);
   font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 14px;
   animation: export-dialog-in var(--ip-dur-menu) var(--ip-ease-out) both;
@@ -269,13 +269,42 @@
 @media (prefers-reduced-motion: reduce) {
   .app-shell[data-input-mode="desktop"] .export-dialog { animation: none; }
 }
+/* Round 12b: header pinned, body scrolls inside the dialog (never the page); scroll shadows show there is more. Wide windows lay the options and the image tiles side by side so the common case needs no scrolling. */
+.app-shell[data-input-mode="desktop"] .export-dialog .file-panel-header { flex: none; margin: 0; padding: 16px 16px 12px 24px; border-bottom: 1px solid var(--ip-line); }
+.app-shell[data-input-mode="desktop"] .export-dialog .file-panel-close { width: 36px; height: 36px; }
+.app-shell[data-input-mode="desktop"] .export-dialog-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 24px 24px;
+  background:
+    linear-gradient(var(--ip-surface) 30%, rgba(255, 255, 255, 0)) 0 0 / 100% 24px no-repeat local,
+    linear-gradient(rgba(255, 255, 255, 0), var(--ip-surface) 70%) 0 100% / 100% 24px no-repeat local,
+    linear-gradient(rgba(20, 22, 28, .12), rgba(20, 22, 28, 0)) 0 0 / 100% 8px no-repeat scroll,
+    linear-gradient(rgba(20, 22, 28, 0), rgba(20, 22, 28, .12)) 0 100% / 100% 8px no-repeat scroll;
+}
+.app-shell[data-input-mode="desktop"] .export-dialog .export-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
+.app-shell[data-input-mode="desktop"] .export-dialog .export-grid > .export-section { margin-top: 16px; }
+.app-shell[data-input-mode="desktop"] .export-dialog .export-dialog-body > .file-panel-status { margin-top: 12px; }
+.app-shell[data-input-mode="desktop"] .export-dialog .export-dialog-body > .file-panel-notice { margin-top: 12px; }
+@media (min-width: 900px) {
+  .app-shell[data-input-mode="desktop"] .export-dialog:not(.backup-dialog) { width: min(860px, 100%); }
+  .app-shell[data-input-mode="desktop"] .export-dialog .export-grid {
+    grid-template-columns: 280px minmax(0, 1fr); grid-template-areas: "options images" "file images"; column-gap: 32px; align-content: start;
+  }
+  .app-shell[data-input-mode="desktop"] .export-dialog .export-options { grid-area: options; }
+  .app-shell[data-input-mode="desktop"] .export-dialog .export-images { grid-area: images; }
+  .app-shell[data-input-mode="desktop"] .export-dialog .export-file { grid-area: file; align-self: start; }
+  .app-shell[data-input-mode="desktop"] .export-dialog .export-options-row { flex-direction: column; align-items: stretch; gap: 0; }
+  .app-shell[data-input-mode="desktop"] .export-dialog .export-options-row .export-scale-row,
+  .app-shell[data-input-mode="desktop"] .export-dialog .export-options-row .export-switch-row { justify-content: space-between; width: 100%; }
+  .app-shell[data-input-mode="desktop"] .export-dialog .export-tile { padding: 12px 14px; gap: 2px; }
+  .app-shell[data-input-mode="desktop"] .export-dialog .export-tile svg { margin-bottom: 2px; }
+}
 .app-shell[data-input-mode="desktop"] .export-dialog .export-dialog-title { margin: 0; font-size: 20px; font-weight: 600; line-height: 28px; }
 .app-shell[data-input-mode="desktop"] .export-dialog .file-panel-close { color: var(--ip-muted); border-radius: var(--ip-radius-control); cursor: pointer; }
 .app-shell[data-input-mode="desktop"] .export-dialog .file-panel-close:hover { background: var(--ip-surface-2); color: var(--ip-text); }
 .app-shell[data-input-mode="desktop"] .export-dialog .file-panel-status,
 .app-shell[data-input-mode="desktop"] .export-dialog .file-panel-hint { color: var(--ip-muted); font-size: 12px; }
 .app-shell[data-input-mode="desktop"] .export-dialog h3 { margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ip-muted); }
-.app-shell[data-input-mode="desktop"] .export-dialog .export-section { margin-top: 20px; }
+.app-shell[data-input-mode="desktop"] .export-dialog .export-section { margin-top: 16px; }
 .app-shell[data-input-mode="desktop"] .export-dialog .export-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .app-shell[data-input-mode="desktop"] .export-dialog .export-tile {
   display: grid; justify-items: start; gap: 4px; padding: 14px; box-sizing: border-box; text-align: left;
@@ -316,12 +345,13 @@
 .app-shell[data-input-mode="desktop"] .export-dialog .export-file-row button:hover:not(:disabled),
 .app-shell[data-input-mode="desktop"] .export-dialog .export-more .file-panel-actions button:hover:not(:disabled) { background: var(--ip-line); }
 .app-shell[data-input-mode="desktop"] .export-dialog .export-more .file-panel-actions button:disabled { color: var(--ip-faint); cursor: default; opacity: 1; }
-.app-shell[data-input-mode="desktop"] .export-dialog .export-more { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--ip-line); }
+.app-shell[data-input-mode="desktop"] .export-dialog .export-more { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--ip-line); }
 .app-shell[data-input-mode="desktop"] .export-dialog .export-more > summary { cursor: pointer; font-weight: 600; padding: 6px 0; border-radius: 6px; }
 .app-shell[data-input-mode="desktop"] .export-dialog .export-more h3 { margin-top: 16px; }
 .app-shell[data-input-mode="desktop"] .export-dialog button:focus-visible,
 .app-shell[data-input-mode="desktop"] .export-dialog summary:focus-visible,
-.app-shell[data-input-mode="desktop"] .export-dialog .export-switch:focus-visible { outline: 2px solid var(--ip-accent); outline-offset: 2px; }
+.app-shell[data-input-mode="desktop"] .export-dialog .export-switch:focus-visible,
+.app-shell[data-input-mode="desktop"] .export-dialog .backup-choice input:focus-visible { outline: 2px solid var(--ip-accent); outline-offset: 2px; }
 
 /* Connector section in plain language (round 6) */
 .app-shell[data-input-mode="desktop"] .context-panel.desktop-left .connector-plain { display: flex; flex-direction: column; align-items: stretch; gap: 12px; box-sizing: border-box; width: 100%; padding: 0; border: 0; min-width: 0; }
@@ -360,3 +390,36 @@
 /* Eraser: selected mode reads like other active segments */
 .app-shell[data-input-mode="desktop"] .context-panel.desktop-left .eraser-mode-card.selected { background: var(--ip-accent-soft); color: var(--ip-accent); box-shadow: none; }
 .app-shell[data-input-mode="desktop"] .context-panel.desktop-left .eraser-mode-card:not(.selected):hover { background: var(--ip-line); }
+
+/* ---------- Backup and restore dialog (desktop, round 12b): same chrome as Export ---------- */
+.app-shell[data-input-mode="desktop"] .backup-dialog { width: min(480px, 100%); }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-dialog-body { padding-top: 16px; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .storage-current { margin: 0 0 8px; font-size: 14px; line-height: 20px; color: var(--ip-text); }
+.app-shell[data-input-mode="desktop"] .backup-dialog .file-panel-hint { margin: 0 0 8px; line-height: 18px; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .file-panel-notice { margin: 12px 0 0; padding: 8px 12px; border-radius: var(--ip-radius-control); background: var(--ip-surface-2); color: var(--ip-danger); font-size: 13px; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .file-panel-status { margin: 12px 0 0; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-choice { gap: 0; margin: 16px 0 0; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-choice legend { margin-bottom: 4px; font-size: 11px; font-weight: 600; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-choice label { gap: 8px; padding: 0 8px; margin: 0 -8px; border-radius: var(--ip-radius-control); font-size: 14px; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-choice label:hover { background: var(--ip-surface-2); }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-choice input { width: 16px; height: 16px; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-plan { margin-top: 12px; padding: 12px; border-radius: var(--ip-radius-control); background: var(--ip-surface-2); font-size: 13px; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-plan p { margin: 0; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-issues { font-size: 13px; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-issues strong { font-weight: 600; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-progress { height: 8px; margin: 8px 0 12px; }
+/* Actions stay visible while a long result list scrolls: primary on the right, secondary beside it. */
+.app-shell[data-input-mode="desktop"] .backup-dialog .file-panel-actions {
+  position: sticky; bottom: -24px; z-index: 1; justify-content: flex-end; flex-direction: row-reverse; gap: 8px; margin: 16px -24px -24px; padding: 12px 24px; background: var(--ip-surface); border-top: 1px solid var(--ip-line);
+}
+.app-shell[data-input-mode="desktop"] .backup-dialog .file-panel-actions button {
+  min-height: 36px; padding: 0 16px; border: 0; background: var(--ip-surface-2); color: var(--ip-text); font: 500 14px/1 'DM Sans', system-ui, sans-serif;
+}
+.app-shell[data-input-mode="desktop"] .backup-dialog .file-panel-actions button:hover:not(:disabled) { background: var(--ip-line); }
+.app-shell[data-input-mode="desktop"] .backup-dialog .file-panel-actions button.file-panel-primary { background: var(--ip-accent) !important; color: var(--ip-on-accent) !important; font-weight: 600; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .file-panel-actions button.file-panel-primary:hover:not(:disabled) { filter: brightness(1.08); }
+.app-shell[data-input-mode="desktop"] .backup-dialog .file-panel-actions button:disabled { opacity: .45; cursor: default; }
+@media (min-width: 900px) {
+  .app-shell[data-input-mode="desktop"] .export-dialog .export-options-row .export-scale-row,
+  .app-shell[data-input-mode="desktop"] .export-dialog .export-options-row .export-switch-row { justify-content: space-between; }
+}

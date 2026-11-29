@@ -72,3 +72,20 @@ test('desktop shortcut dialog: key chips are single-line, the description column
   assert.match(css, /\.shortcut-row dd \{[^}]*flex: 0 0 auto;[^}]*min-width: 9\.5em/)
   assert.match(css, /\.shortcut-row kbd \{ white-space: nowrap; \}/)
 })
+
+test('round 12b: export and backup dialogs pin the header and scroll an inner body, desktop only', () => {
+  assert.match(desktopBranch, /className="export-dialog-body"/)
+  assert.match(desktopBranch, /className="export-grid"/)
+  assert.doesNotMatch(tabletBranch, /export-dialog-body|export-grid/)
+  assert.ok(desktopBranch.indexOf('>Image<') < desktopBranch.indexOf('>Diagram file<'))
+  assert.match(css, /\.export-dialog \{\s*display: flex; flex-direction: column;[^}]*max-height: calc\(100dvh - 32px\)/)
+  assert.match(css, /\.export-dialog-body \{[^}]*overflow-y: auto/)
+  assert.match(css, /@media \(min-width: 900px\)[\s\S]*grid-template-areas: "options images" "file images"/)
+  assert.match(css, /\.backup-dialog \.file-panel-actions \{\s*position: sticky/)
+})
+
+test('round 12b: backup dialog body wrapper and labelled close', async () => {
+  const backup = await readFile(new URL('../src/app/BackupDialog.tsx', import.meta.url), 'utf8')
+  assert.match(backup, /className="export-dialog-body backup-dialog-body"/)
+  assert.match(backup, /aria-label="Close" title="Close \(Esc\)"/)
+})
