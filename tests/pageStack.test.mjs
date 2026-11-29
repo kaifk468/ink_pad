@@ -364,7 +364,7 @@ test('wiring: scrolling settles into the page under the centre, at gesture end, 
   const settle = app.slice(app.indexOf('const settleViewportGesture = () => {'), app.indexOf('const applyViewport = '))
   assert.equal((settle.match(/if \(!activateByView\(\)\) renderAll\(\)/g) ?? []).length, 2)
   const apply = app.slice(app.indexOf('const applyViewport = '), app.indexOf('const applyViewportRef'))
-  assert.match(apply, /scheduleRender\(\)\n\s+return\n\s+\}\n\s+if \(!activateByView\(\)\) renderAll\(\)/)
+  assert.match(apply, /scheduleRender\(\)\n\s+return\n\s+\}\n\s+if \(skipRender\) \{ activateByView\(\); return \}[^\n]*\n\s+if \(!activateByView\(\)\) renderAll\(\)/)
   const activate = app.slice(app.indexOf('const activateByView = '), app.indexOf('const addPage = '))
   assert.match(activate, /pageIndexAtY\(centreY/)
   assert.match(activate, /stackSwitchBlocked\(\)/)

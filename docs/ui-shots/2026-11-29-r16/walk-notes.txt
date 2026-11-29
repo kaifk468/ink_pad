@@ -1,0 +1,22 @@
+canvas {"x":0,"y":0,"width":1440,"height":900}
+edge pan view changed (minimap style differs): false
+context menu center rows: 1
+pages: 3 / 3
+copy toast: 1
+pages field: 1
+error for 9: Pages 1-3 only
+pdf pages (2-3): 2
+tall png saved
+versions rows: 2, empty: 0
+after open as copy title: Untitled diagram (version 29 Nov 13:47)
+backup file: docs/ui-shots/2026-11-29-r16/walk-backup.inkpadbackup
+restore tree rows: 3
+restore button disabled at none: true
+summary: 1 of 3 diagrams selected
+restore report not selected: 1
+starter buttons: Interview (4 pages) | Study notes (A4, scroll) | Slide deck (16:9, 5 pages)
+deck diagram: 1 / 5 Title
+tablet menu: versions 1, page list 1
+overview copy buttons: 5
+errors:
+

@@ -3,6 +3,7 @@ import type { DocumentSummary, FolderRecord } from './documentStore'
 import { sanitizeName, stripCopySuffix, uniqueName } from './deviceStore'
 import { cleanFolderName } from './folderTree'
 import type { StorageBackend, UnlistedFile } from './storageBackend'
+import { scopeBackup } from './restoreSelection'
 import { ZIP_MAX_ENTRIES, ZipError, openZip, writeZip } from './zipStore'
 
 /**
@@ -639,40 +640,50 @@ export type RestorePlan = {
   toAdd: number
   refused: BackupIssue[]
   damaged: BackupIssue[]
+  /** Diagrams left out by the selection (0 when everything is selected). */
+  notSelected: number
+  /** What would happen to each selected diagram, by entry file key (the preview shows it per row). */
+  entries: Record<string, 'new' | 'existing' | 'refused'>
 }
 
 /** The preview shown before anything changes. Reads the target (list only) and never writes. */
-export async function planRestore(backup: BackupModel, target: StorageBackend, options: { yield?: () => Promise<void>; yieldEvery?: number } = {}): Promise<RestorePlan> {
+export async function planRestore(fullBackup: BackupModel, target: StorageBackend, options: { yield?: () => Promise<void>; yieldEvery?: number; selected?: ReadonlySet<string> } = {}): Promise<RestorePlan> {
+  const { backup, notSelected } = scopeBackup(fullBackup, options.selected)
+  const entries: RestorePlan['entries'] = {}
   const yieldNow = options.yield ?? defaultYield
   const yieldEvery = Math.max(1, Math.floor(options.yieldEvery ?? 25))
   const idx = await indexTarget(target)
   const paths = neededFolderPaths(backup)
   let foldersToCreate = 0
+  for (const path of paths) if (!idx.folderIds.get(pathKey(path.map((name) => folderNameKey(target.kind, name))))) foldersToCreate += 1
+  // pairing runs over the FULL backup (as restoreBackup does); only the selected entries are counted and labelled
   const folderIdFor = new Map<string, string | null>()
-  for (const path of paths) {
-    const key = pathKey(path.map((name) => folderNameKey(target.kind, name)))
-    const existing = idx.folderIds.get(key)
-    if (!existing) foldersToCreate += 1
-    folderIdFor.set(pathKey(path.map((name) => name.toLowerCase())), existing ?? null)
-  }
+  for (const path of neededFolderPaths(fullBackup)) folderIdFor.set(pathKey(path.map((name) => name.toLowerCase())), idx.folderIds.get(pathKey(path.map((name) => folderNameKey(target.kind, name)))) ?? null)
+  const selectedFiles = new Set(backup.diagrams.map((entry) => entry.file))
   const used = new Map<string, number>()
   const refused: BackupIssue[] = []
   let existing = 0
   let toAdd = 0
-  for (let index = 0; index < backup.diagrams.length; index += 1) {
+  for (let index = 0; index < fullBackup.diagrams.length; index += 1) {
     if (index > 0 && index % yieldEvery === 0) await yieldNow()
-    const entry = backup.diagrams[index]
+    const entry = fullBackup.diagrams[index]
+    const chosen = selectedFiles.has(entry.file)
     const analysed = analyse(entry)
-    if ('refusal' in analysed) { refused.push({ title: entry.title, reason: analysed.refusal }); continue }
+    if ('refusal' in analysed) { if (chosen) { refused.push({ title: entry.title, reason: analysed.refusal }); entries[entry.file] = 'refused' } continue }
     const folderId = entry.path.length === 0 ? null : folderIdFor.get(pathKey(entry.path.map((name) => name.toLowerCase()))) ?? undefined
-    if (folderId === undefined) { toAdd += 1; continue }
+    if (folderId === undefined) { if (chosen) { toAdd += 1; entries[entry.file] = 'new' } continue }
     const key = docKey(target.kind, folderId, entry.title)
     const taken = used.get(key) ?? 0
-    if (taken < (idx.docs.get(key)?.length ?? 0)) { used.set(key, taken + 1); existing += 1 }
-    else if (taken - (idx.docs.get(key)?.length ?? 0) < (idx.suffixed.get(key)?.length ?? 0)) { used.set(key, taken + 1); existing += 1 } // "Plan (2)" on a device folder; the restore itself confirms by content
+    const slots = idx.docs.get(key)?.length ?? 0
+    let label: 'new' | 'existing' = 'new'
+    if (taken < slots) { used.set(key, taken + 1); label = 'existing' }
+    else if (taken - slots < (idx.suffixed.get(key)?.length ?? 0)) { used.set(key, taken + 1); label = 'existing' } // "Plan (2)" on a device folder; the restore itself confirms by content
+    if (!chosen) continue
+    if (label === 'existing') existing += 1
     else toAdd += 1
+    entries[entry.file] = label
   }
-  return { folders: paths.length, foldersToCreate, diagrams: backup.diagrams.length - refused.length, existing, toAdd, refused, damaged: backup.damaged }
+  return { folders: paths.length, foldersToCreate, diagrams: backup.diagrams.length - refused.length, existing, toAdd, refused, damaged: backup.damaged, notSelected, entries }
 }
 
 export const OPEN_NOW_REASON = 'Open now — close it and restore again'
@@ -688,6 +699,8 @@ export type RestoreOptions = {
   isCancelled?: () => boolean
   /** Ids in the target that must never be overwritten (the diagram open right now). */
   protectedIds?: Iterable<string>
+  /** Entry file keys to restore (and ticked empty-folder keys, see restoreSelection.ts). Undefined = everything. Unselected diagrams are never read or written. */
+  selected?: ReadonlySet<string>
 }
 export type RestoreReport = {
   created: number
@@ -707,6 +720,8 @@ export type RestoreReport = {
   notes: BackupIssue[]
   /** Copies saved as "<title> (before restore)" before an overwrite. */
   safetyCopies: number
+  /** Diagrams left out because they were not selected (they stay in the backup). */
+  notSelected: number
   /** Set when the run stopped early on an error that would hit every remaining diagram (sign-in expired, device full). */
   stopped?: string
 }
@@ -737,7 +752,8 @@ const timeOf = (value: string) => { const t = Date.parse(value); return Number.i
  * the diagram is not open or waiting to upload, and a copy of the current version could first be saved as "<title> (before restore)".
  * A failure is listed and never stops the rest, except one that would hit every diagram (sign-in expired, device full).
  */
-export async function restoreBackup(backup: BackupModel, target: StorageBackend, options: RestoreOptions = {}): Promise<RestoreReport> {
+export async function restoreBackup(fullBackup: BackupModel, target: StorageBackend, options: RestoreOptions = {}): Promise<RestoreReport> {
+  const { backup, notSelected } = scopeBackup(fullBackup, options.selected)
   const conflict = options.conflict ?? 'skip'
   const yieldNow = options.yield ?? defaultYield
   const sleep = options.sleep ?? defaultSleep
@@ -746,7 +762,7 @@ export async function restoreBackup(backup: BackupModel, target: StorageBackend,
   const protectedIds = new Set(options.protectedIds ?? [])
   const kind = target.kind
   const idx = await indexTarget(target)
-  const report: RestoreReport = { created: 0, overwritten: 0, skipped: 0, refused: [], failed: [], damaged: backup.damaged, folders: 0, foldersCreated: 0, starredIds: [], starsFailed: 0, cancelled: false, notes: [], safetyCopies: 0 }
+  const report: RestoreReport = { created: 0, overwritten: 0, skipped: 0, refused: [], failed: [], damaged: backup.damaged, folders: 0, foldersCreated: 0, starredIds: [], starsFailed: 0, cancelled: false, notes: [], safetyCopies: 0, notSelected }
   const retry = <T,>(work: () => Promise<T>) => withRetry(work, retries, sleep, 400, random)
 
   // 1. folders, parents first
@@ -774,10 +790,16 @@ export async function restoreBackup(backup: BackupModel, target: StorageBackend,
   }
 
   // 2. diagrams (each one is parsed when its turn comes, so a big backup never blocks the screen for one long parse)
+  // Pairing with existing diagrams is decided on the FULL backup, so a selection never changes which existing diagram a backup entry is matched with.
+  const pairingFolder = (entry: BackupEntry): string | null => {
+    if (entry.path.length === 0) return null
+    return idx.folderIds.get(pathKey(entry.path.map((name) => folderNameKey(kind, name)))) ?? `\u0000new:${pathKey(entry.path.map((name) => name.toLowerCase()))}`
+  }
   const folderOf = (entry: BackupEntry): string | null => (entry.path.length === 0 ? null : folderIdFor.get(pathKey(entry.path.map((name) => name.toLowerCase()))) ?? null)
+  const isSelected = (entry: BackupEntry) => !options.selected || options.selected.has(entry.file)
   const backupCount = new Map<string, number>()
-  for (const entry of backup.diagrams) {
-    const key = docKey(kind, folderOf(entry), entry.title)
+  for (const entry of fullBackup.diagrams) {
+    const key = docKey(kind, pairingFolder(entry), entry.title)
     backupCount.set(key, (backupCount.get(key) ?? 0) + 1)
   }
   const used = new Map<string, number>()
@@ -875,9 +897,19 @@ export async function restoreBackup(backup: BackupModel, target: StorageBackend,
 
   const total = backup.diagrams.length
   options.onProgress?.(0, total)
-  for (let index = 0; index < total; index += 1) {
+  let index = -1
+  for (const entry of fullBackup.diagrams) {
+    if (!isSelected(entry)) {
+      // not selected: only its place in the pairing order is used up (no read, no write)
+      if (!('refusal' in analyse(entry))) {
+        const key = docKey(kind, pairingFolder(entry), entry.title)
+        const taken = used.get(key) ?? 0
+        if (taken < (idx.docs.get(key)?.length ?? 0)) used.set(key, taken + 1)
+      }
+      continue
+    }
+    index += 1
     if (options.isCancelled?.()) { report.cancelled = true; break }
-    const entry = backup.diagrams[index]
     const item = analyse(entry)
     try {
       if ('refusal' in item) {

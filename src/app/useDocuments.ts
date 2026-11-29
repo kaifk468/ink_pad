@@ -1,3 +1,4 @@
+import { pageBadgeInfoOf, withLoadedBadges, type PageBadgeInfo } from '../pageBadge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { NewDiagramOptions } from '../newDiagramChoice'
 import type { CanvasItem } from '../canvasModel'
@@ -5,9 +6,10 @@ import { DEFAULT_DOCUMENT_TITLE, cleanTitle, createDocument, documentFileName, i
 import { deleteThumbnail, downloadBlob, loadCurrentDocumentId, loadStoredDocument, loadThumbnails, saveCurrentDocumentId, saveThumbnail, type DocumentSummary, type FolderRecord } from '../documentStore'
 import { shouldRefreshLibrary } from '../libraryRefresh'
 import { copyStoredDiagram as copyDiagramOnBackend } from '../libraryCopy'
+import { pageCopyDocument } from '../pageCopy'
 import { PAGE_PREVIEW_TOO_LARGE, THUMBNAIL_MAX_SVG_CHARS, thumbnailSize } from '../thumbnail'
 import { moveStarred, readStarred, starsToUpload, toggleStarred, writeStarred } from '../starred'
-import { STORAGE_MODE_KEY, createDeviceBackend, isDeviceFolderSupported, loadDeviceHandle, pickDeviceFolder, queryDevicePermission, requestDevicePermission, saveDeviceHandle, type DirHandle } from '../deviceStore'
+import { STORAGE_MODE_KEY, baseName, createDeviceBackend, fileBase, parentOfPath, isDeviceFolderSupported, loadDeviceHandle, pickDeviceFolder, queryDevicePermission, requestDevicePermission, saveDeviceHandle, type DirHandle } from '../deviceStore'
 import { diagramsInFolder, folderAndDescendantIds } from '../folderTree'
 import { DriveAuthError, DriveHttpError, createDriveBackend, fetchDriveProfile, type DriveEnv } from '../googleDrive'
 import { createIndexedDbDriveCache, type DriveCache } from '../driveCache'
@@ -19,8 +21,9 @@ import { effectiveCanvasType } from '../canvasTypes'
 import { EXPORT_JPEG_QUALITY, renderDiagramPdf } from '../notebookExport'
 import { buildPdf, type PdfPageImage } from '../pdfExport'
 import { pdfFooterInk, pdfFooterMarkup, pdfPageSize, pdfPixelRatio, pdfPixelSize, withPdfFooter } from '../pagePdf'
-import { TALL_PNG_SCALED_TEXT, tallPngFileName, tallPngGap, tallPngLayout, tallPngProgressText } from '../pagesTallPng'
+import { TALL_PNG_SCALED_TEXT, tallPngFileName, tallPngGap, tallPngEdgeWidth, tallPngLayout, tallPngProgressText } from '../pagesTallPng'
 import { boardPalette } from '../boardStyle'
+import { sheetBorderColor } from '../boardColors'
 import { ensureTechLogosFor } from '../techLogos'
 import { copyAllBetweenBackends, createBrowserBackend, type StorageBackend } from '../storageBackend'
 import { notebookStarterDocument, type NotebookStarterId } from '../notebookStarters'
@@ -38,6 +41,7 @@ import { writeZip } from '../zipStore'
 import { COPY_IMAGE_FAILED, exportBaseName, isSelectionExport, itemsForExport, readPdfPageNumbers, readTransparentExport, usesExcalifont, writePdfPageNumbers, writeTransparentExport } from '../exportOptions'
 import { loadExcalifontCss } from '../fontEmbed'
 import { readLastPage } from '../pages'
+import { createIndexedDbVersionStore, createVersionKeeper, versionCopyTitle, versionKey, type VersionKeeper, type VersionMeta } from '../versionHistory'
 import { acquireTabLock, createIndexedDbSafetyStore, createLocalStorageEmergency, createLocalStoragePointer, createSafetyKeeper, type RestoredCopy, type SafetyKeeper } from '../safetyCopy'
 
 /**
@@ -258,6 +262,32 @@ export function useDocuments(host: DocumentHost) {
     keeperRef.current.hold()
   }
   const keeper = keeperRef.current
+  /** Local version history (versionHistory.ts): best effort, written after a save has resolved and never while the pen is down. */
+  const versionsRef = useRef<VersionKeeper | null>(null)
+  if (!versionsRef.current) {
+    versionsRef.current = createVersionKeeper({
+      store: createIndexedDbVersionStore(),
+      now: () => Date.now(),
+      schedule: (work) => { window.setTimeout(work, 1500) },
+      isInputActive: () => hostRef.current.isInputActive(),
+      openKey: () => (docIdRef.current ? versionKey(backendRef.current.kind, docIdRef.current) : null),
+      estimate: async () => { try { return await navigator.storage?.estimate?.() } catch { return undefined } },
+    })
+  }
+  const versions = versionsRef.current
+  /** The latest Library list for code that runs inside the save chain (a render's `library` can be out of date by then). */
+  const libraryRef = useRef(library)
+  libraryRef.current = library
+  /** The folder a stored diagram is in, without waiting for the Library list: a device id is its path, the browser answers itself. */
+  const folderOfStored = async (backend: StorageBackend, id: string | null): Promise<string | null> => {
+    if (!id) return null
+    if (backend.kind === 'device') return parentOfPath(id)
+    try {
+      const found = await backend.folderOf?.(id)
+      if (found !== undefined) return found
+    } catch { /* fall back to the list */ }
+    return libraryRef.current.find((entry) => entry.id === id)?.folderId ?? null
+  }
   /** A diagram came back from the safety copy at startup; the storage's own copy must not replace it. */
   const restoredRef = useRef(false)
 
@@ -268,6 +298,16 @@ export function useDocuments(host: DocumentHost) {
     if (shouldRefreshLibrary(libraryListedAtRef.current, Date.now())) await refreshLibrary()
   }
 
+  /** #410 Badge of each diagram opened in this session, computed from the loaded document and shown on its Library card even before the diagram is saved again. Memory only. */
+  const loadedBadgesByKindRef = useRef(new Map<string, Map<string, PageBadgeInfo | undefined>>())
+  /** The cache of the storage in use: ids from the browser, a device folder and Drive can collide, so each has its own map. */
+  const loadedBadges = () => {
+    const kind = backendRef.current.kind
+    let map = loadedBadgesByKindRef.current.get(kind)
+    if (!map) { map = new Map(); loadedBadgesByKindRef.current.set(kind, map) }
+    return map
+  }
+
   const refreshLibrary = async () => {
     const backend = backendRef.current
     libraryListedAtRef.current = null
@@ -275,13 +315,13 @@ export function useDocuments(host: DocumentHost) {
       // show the last known list at once; the fresh one replaces it when it arrives
       try {
         const cached = await backend.listCached()
-        if (cached && backendRef.current === backend) { setLibrary(cached.documents); setFolders(cached.folders) }
+        if (cached && backendRef.current === backend) { setLibrary(withLoadedBadges(cached.documents, loadedBadges())); setFolders(cached.folders) }
       } catch { /* nothing cached */ }
     }
     try {
       const listed = await backend.list()
       if (backendRef.current !== backend) return
-      setLibrary(listed.documents)
+      setLibrary(withLoadedBadges(listed.documents, loadedBadges()))
       setFolders(listed.folders)
       libraryListedAtRef.current = Date.now()
       void uploadLocalStars(backend, listed.documents)
@@ -374,10 +414,14 @@ export function useDocuments(host: DocumentHost) {
       const newId = await backend.save(previousId, saved, pendingFolderRef.current)
       if (backendRef.current !== backend) return // storage was switched while saving
       pendingFolderRef.current = null
+      loadedBadges().delete(newId) // a saved diagram carries its own badge now
+      if (previousId) loadedBadges().delete(previousId)
       docIdRef.current = newId
       docMetaRef.current = { title: saved.title, createdAt: saved.createdAt }
       savedSignatureRef.current = signature
       void keeper.markSynced(signature, previousId, newId)
+      if (previousId && previousId !== newId) void versions.rekey(backend.kind, previousId, newId)
+      versions.saved(backend.kind, newId, () => stringifyDocument(saved))
       if (previousId && previousId !== newId) {
         // A device-folder file was renamed, so its id changed: the star follows it and the old picture is dropped (a new one is made when the Library opens).
         changeLocalStars((ids) => moveStarred(ids, previousId, newId))
@@ -436,6 +480,18 @@ export function useDocuments(host: DocumentHost) {
     pendingFolderRef.current = null
     forceSaveRef.current = false
     hostRef.current.loadDocument(loaded, id ? readLastPage(id) : 0, atPageTop)
+    const openedBackend = backendRef.current
+    // A diagram this version reads only partly is kept as the storage holds it, so a version restored from it loses nothing the file had.
+    versions.opened(openedBackend.kind, id, async () => {
+      if (id && isLossyParse(loaded) && openedBackend.loadText) {
+        try { const raw = await openedBackend.loadText(id); if (raw !== null) return raw } catch { /* fall back to what the editor holds */ }
+      }
+      return stringifyDocument(loaded)
+    })
+    if (id) {
+      loadedBadges().set(id, pageBadgeInfoOf(loaded.page))
+      setLibrary((current) => withLoadedBadges(current, loadedBadges()))
+    }
     docIdRef.current = id
     docMetaRef.current = { title: loaded.title, createdAt: loaded.createdAt }
     savedSignatureRef.current = id ? currentSignature() : null
@@ -584,6 +640,7 @@ export function useDocuments(host: DocumentHost) {
       const moved = await backendRef.current.renameFolder(id, name)
       if (moved) {
         void keeper.rekey(backendRef.current.kind, moved.from, moved.to)
+        void versions.rekeyPrefix(backendRef.current.kind, moved.from, moved.to)
         const rebase = (path: string | null) => (path === moved.from ? moved.to : path && path.startsWith(`${moved.from}/`) ? moved.to + path.slice(moved.from.length) : path)
         const nextDoc = rebase(docIdRef.current)
         if (nextDoc !== docIdRef.current) {
@@ -646,7 +703,7 @@ export function useDocuments(host: DocumentHost) {
     try {
       await persistNow()
       const newId = await backendRef.current.move(docId, folderId)
-      if (newId !== docId) void keeper.rekey(backendRef.current.kind, docId, newId)
+      if (newId !== docId) { void keeper.rekey(backendRef.current.kind, docId, newId); void versions.rekey(backendRef.current.kind, docId, newId) }
       if (docIdRef.current === docId && newId !== docId) {
         docIdRef.current = newId
         setCurrentDocId(newId)
@@ -679,6 +736,33 @@ export function useDocuments(host: DocumentHost) {
   }
 
   /**
+   * "Open as a copy" of a stored version: a new diagram in the same storage and folder, titled "<title> (version 29 Nov 10:32)", then opened.
+   * The original diagram is never written. Returns an error text, or whether the version was only partly readable.
+   */
+  const openVersionAsCopy = async (version: VersionMeta): Promise<{ error: string } | { lossy: boolean }> => {
+    try {
+      const text = await versions.text(version.id)
+      if (text === null) return { error: 'That version is no longer on this device.' }
+      const parsed = parseDocument(text)
+      if (!parsed.ok) return { error: 'That version could not be read.' }
+      await persistNow()
+      const now = new Date().toISOString()
+      const copy: InkPadDocument = { ...parsed.document, title: versionCopyTitle(docMetaRef.current.title || parsed.document.title, version.savedAt), createdAt: now, updatedAt: now }
+      const lossy = isLossyParse(parsed.document) || Boolean(parsed.droppedItems)
+      let newId = ''
+      const body = async () => { newId = await backendRef.current.save(null, copy, await folderOfStored(backendRef.current, docIdRef.current)) }
+      const run = saveChainRef.current.then(body, body)
+      saveChainRef.current = run.then(() => undefined, () => undefined)
+      await run
+      await refreshLibrary()
+      await openStoredDiagram(newId)
+      return { lossy }
+    } catch (error) {
+      return { error: errorText(error, 'Could not open that version as a copy.') }
+    }
+  }
+
+  /**
    * Renames a diagram from the Library. The open diagram uses the same path as the in-canvas title edit. Any other diagram is loaded
    * (fresh from the storage where it keeps a browser copy), given the new title and saved through the storage's own save (the same call
    * autosave makes). The whole thing runs inside the save chain so it can never overlap an autosave or another rename, and it checks again
@@ -708,6 +792,7 @@ export function useDocuments(host: DocumentHost) {
         const newId = await backend.save(id, { ...stored, title: cleaned }, null)
         if (backendRef.current === backend && newId !== id) {
           void keeper.rekey(backend.kind, id, newId)
+          void versions.rekey(backend.kind, id, newId)
           changeLocalStars((ids) => moveStarred(ids, id, newId))
           void deleteThumbnail(id).catch(() => undefined)
           setThumbnails((current) => { if (!(id in current)) return current; const { [id]: _gone, ...rest } = current; return rest })
@@ -751,7 +836,7 @@ export function useDocuments(host: DocumentHost) {
           if (!sameSignature(currentSignature(), savedSignatureRef.current)) throw new Error('That diagram has changes that are not saved yet. Wait until it is saved, then copy it.')
           sourceId = docIdRef.current
         } else if (await keeper.recordFor(backend.kind, id)) throw new Error('That diagram has changes that are not saved yet. Wait until it is saved, then copy it.')
-        const folderId = library.find((entry) => entry.id === sourceId || entry.id === id)?.folderId ?? null
+        const folderId = await folderOfStored(backend, sourceId)
         const made = await copyDiagramOnBackend(backend, sourceId, folderId)
         madeTitle = made.title
         // the copy starts with the original's picture (stored apart from the diagram, by id)
@@ -772,6 +857,40 @@ export function useDocuments(host: DocumentHost) {
     await run
     await refreshLibrary()
     return ok ? madeTitle : false
+  }
+
+  /**
+   * #408 Copies one page of the open diagram to a new diagram (page items, name and page settings) in the same folder, inside the save chain.
+   * The open diagram is only read; the new one is not opened. Returns its id and real title (a device folder may number a clash), or false with a notice.
+   */
+  const copyPageToNewDiagram = async (pageIndex: number): Promise<{ id: string; title: string } | false> => {
+    setFileNotice(null)
+    let result: { id: string; title: string } | false = false
+    const body = async () => {
+      try {
+        const backend = backendRef.current
+        const made = pageCopyDocument(buildCurrentDocument(), pageIndex)
+        if (!made) throw new Error('That page no longer exists.')
+        const folderId = docIdRef.current ? await folderOfStored(backend, docIdRef.current) : pendingFolderRef.current
+        const newId = await backend.save(null, made, folderId)
+        let title = made.title
+        if (backend.kind === 'device') title = fileBase(baseName(newId)) || title // a device file's title is its file name; no reload needed
+        else {
+          try {
+            const stored = await backend.load(newId)
+            if (stored?.title) title = stored.title
+          } catch { /* saved; the toast falls back to the requested title */ }
+        }
+        result = { id: newId, title }
+      } catch (error) {
+        setFileNotice(errorText(error, 'Could not copy that page.'))
+      }
+    }
+    const run = saveChainRef.current.then(body, body)
+    saveChainRef.current = run
+    await run
+    if (result) await refreshLibrary()
+    return result
   }
 
   const renameDiagram = (title: string): Promise<void> => {
@@ -962,9 +1081,10 @@ export function useDocuments(host: DocumentHost) {
    * (board background and marks, or white when Transparent background is on). Pages are drawn one by one, yielding between them.
    * Returns an error message or null.
    */
-  const exportPagesPdf = async (): Promise<string | null> => {
+  const exportPagesPdf = async (only?: readonly number[]): Promise<string | null> => {
     const pageCount = hostRef.current.getPageItems().length
     if (!hasAnyItems()) return 'Nothing to export'
+    const chosen = (only ?? Array.from({ length: pageCount }, (_, index) => index)).filter((index) => index >= 0 && index < pageCount) // the Pages field (#406); footer numbers keep the original "n / N"
     try {
       await ensureTechLogosFor(hostRef.current.getPageItems().flat())
       const transparent = transparentExportRef.current
@@ -978,7 +1098,7 @@ export function useDocuments(host: DocumentHost) {
       const footerOn = pdfPageNumbersRef.current
       const palette = boardPalette(transparent ? undefined : page.board)
       const footerInk = pdfFooterInk(palette.theme === 'light' ? null : palette.ink)
-      for (let index = 0; index < pageCount; index += 1) {
+      for (const index of chosen) {
         await new Promise<void>((resolve) => window.setTimeout(resolve, 0)) // let the UI breathe between pages
         const exported = getImageExport(index, { fullSheet: true, transparent, ...(fontCss ? { fontCss } : {}) })
         if (!exported) continue
@@ -1003,22 +1123,23 @@ export function useDocuments(host: DocumentHost) {
    * Saves one zip with page-1.png ... page-N.png, each drawn like the single PNG export of that page (cropped to the drawing,
    * board background and marks, scale and Transparent honoured). Pages are drawn one by one, yielding between them. Returns an error message or null.
    */
-  const exportPagesPng = async (scale: 1 | 2): Promise<string | null> => {
+  const exportPagesPng = async (scale: 1 | 2, only?: readonly number[]): Promise<string | null> => {
     if (pagesPngBusy || pagesPngRunningRef.current) return 'Already exporting'
     // Every page's items are taken now; the loop below draws these, whatever happens to the pages meanwhile.
     const snapshot = hostRef.current.getPageItems().map((items) => items.slice())
     const pageCount = snapshot.length
+    const chosen = (only ?? snapshot.map((_, index) => index)).filter((index) => index >= 0 && index < pageCount) // file names keep the original page numbers
     if (!hasAnyItems()) return 'Nothing to export'
     pagesPngRunningRef.current = true
     setPagesPngBusy(true)
     try {
       await persistNow().catch(() => undefined) // save the open diagram first: a big export can run the tab out of memory
-      await ensureTechLogosFor(snapshot.flat())
+      await ensureTechLogosFor(chosen.flatMap((index) => snapshot[index]))
       const transparent = transparentExportRef.current
-      const fontCss = usesExcalifont(snapshot.flat()) ? await loadExcalifontCss().catch(() => undefined) : undefined
+      const fontCss = usesExcalifont(chosen.flatMap((index) => snapshot[index])) ? await loadExcalifontCss().catch(() => undefined) : undefined
       const rendered: { pageIndex: number; png: Uint8Array }[] = []
-      for (let index = 0; index < pageCount; index += 1) {
-        setFileNotice(pagePngProgressText(index, pageCount))
+      for (const [done, index] of chosen.entries()) {
+        setFileNotice(pagePngProgressText(done, chosen.length))
         await new Promise<void>((resolve) => window.setTimeout(resolve, 0)) // let pen input and the UI breathe between pages
         const exported = getImageExport(index, { transparent, items: snapshot[index], ...(fontCss ? { fontCss } : {}) })
         if (!exported) continue
@@ -1045,19 +1166,20 @@ export function useDocuments(host: DocumentHost) {
    * matches). Each page is drawn like the PDF's full-sheet picture, one at a time, straight into one canvas; past the size caps the
    * picture is scaled down uniformly. Returns an error message or null, and whether it was scaled to fit.
    */
-  const exportAllPagesPng = async (scale: 1 | 2): Promise<{ error: string | null; scaled: boolean }> => {
+  const exportAllPagesPng = async (scale: 1 | 2, only?: readonly number[]): Promise<{ error: string | null; scaled: boolean }> => {
     if (pagesPngBusy || pagesPngRunningRef.current) return { error: 'Already exporting', scaled: false }
     const snapshot = hostRef.current.getPageItems().map((items) => items.slice())
-    const pageCount = snapshot.length
-    if (!hasAnyItems()) return { error: 'Nothing to export', scaled: false }
+    const chosen = (only ?? snapshot.map((_, index) => index)).filter((index) => index >= 0 && index < snapshot.length)
+    const pageCount = chosen.length // only the chosen pages are stacked (#406)
+    if (!hasAnyItems() || pageCount === 0) return { error: 'Nothing to export', scaled: false }
     pagesPngRunningRef.current = true
     setPagesPngBusy(true)
     let scaled = false
     try {
       await persistNow().catch(() => undefined) // save the open diagram first: a big export can run the tab out of memory
-      await ensureTechLogosFor(snapshot.flat())
+      await ensureTechLogosFor(chosen.flatMap((index) => snapshot[index]))
       const transparent = transparentExportRef.current
-      const fontCss = usesExcalifont(snapshot.flat()) ? await loadExcalifontCss().catch(() => undefined) : undefined
+      const fontCss = usesExcalifont(chosen.flatMap((index) => snapshot[index])) ? await loadExcalifontCss().catch(() => undefined) : undefined
       const sheet = currentSheet()
       const page = hostRef.current.getPage()
       const palette = boardPalette(transparent ? undefined : page.board)
@@ -1071,12 +1193,19 @@ export function useDocuments(host: DocumentHost) {
           const ctx = canvas.getContext('2d')
           if (!ctx) throw new Error('Canvas is not available.')
           if (gapFill) { ctx.fillStyle = gapFill; ctx.fillRect(0, 0, layout.width, layout.height) } // the gaps between pages follow the board
-          for (let index = 0; index < pageCount; index += 1) {
-            setFileNotice(tallPngProgressText(index, pageCount))
+          const edgeWidth = tallPngEdgeWidth(layout.ratio)
+          for (const [slot, index] of chosen.entries()) {
+            setFileNotice(tallPngProgressText(slot, pageCount))
             await new Promise<void>((resolve) => window.setTimeout(resolve, 0)) // let pen input and the UI breathe between pages
             const exported = getImageExport(index, { fullSheet: true, transparent, items: snapshot[index], ...(fontCss ? { fontCss } : {}) })
             if (!exported) continue
-            await drawSvgOnto(ctx, exported.svg, 0, layout.tops[index], layout.pageWidth, layout.pageHeight)
+            await drawSvgOnto(ctx, exported.svg, 0, layout.tops[slot], layout.pageWidth, layout.pageHeight)
+          }
+          if (!transparent) {
+            // #409: a thin edge around each page (the sheet border colour of the board), drawn inside the page rectangle after the pages so it stays visible.
+            ctx.strokeStyle = sheetBorderColor(palette.theme)
+            ctx.lineWidth = edgeWidth
+            for (const top of layout.tops) ctx.strokeRect(edgeWidth / 2, top + edgeWidth / 2, layout.pageWidth - edgeWidth, layout.pageHeight - edgeWidth)
           }
           const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => (result ? resolve(result) : reject(new Error('PNG encoding failed.'))), 'image/png'))
           return { blob, layout }
@@ -1504,11 +1633,17 @@ export function useDocuments(host: DocumentHost) {
   // Stable identity: HomeScreen's search scan depends on it and must not restart on every render.
   const loadForSearch = useCallback((id: string) => loadLocalCopyForSearch(backendRef.current.kind, id, { browserDocument: loadStoredDocument, driveCached: (docId) => getDriveCache().get(docId) }), [])
 
+  // Stable identity: VersionsDialog re-reads the store when this changes.
+  const openVersionAsCopyRef = useRef(openVersionAsCopy)
+  openVersionAsCopyRef.current = openVersionAsCopy
+  const versionsApi = useMemo(() => ({ list: (docId: string) => versions.list(backendRef.current.kind, docId), openAsCopy: (version: VersionMeta) => openVersionAsCopyRef.current(version) }), [versions])
+
   return {
     loadForSearch, filePanelOpen, setFilePanelOpen, refreshLibrary, refreshLibraryIfStale, thumbnails, captureThumbnail, renderPageThumbnail, starredIds, toggleStar, docTitle, saveStatus, autosavePending, fileNotice, setFileNotice, library, folders, currentDocId,
     storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine, backupReminderNotice, snoozeBackupNotice,
     newDiagramIn, createFolder, renameFolder, deleteFolder, releaseFolderTarget, moveDiagram, moveFolder,
-    scheduleAutosave, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram,
+    scheduleAutosave, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram, copyPageToNewDiagram,
+    versionsApi,
     exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, exportPagesPdf, exportPagesPng, exportAllPagesPng, pagesPngBusy, copyPngToClipboard, transparentExport, setTransparentExport, pdfPageNumbers, setPdfPageNumbers, exportToNotebookLm, exportBusy,
   }
 }

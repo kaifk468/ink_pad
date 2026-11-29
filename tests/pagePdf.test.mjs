@@ -57,7 +57,7 @@ test('the PDF file name is the diagram title', () => {
 test('the export dialog offers PDF (pages) on desktop and tablet and it draws the whole sheet page by page', () => {
   assert.equal((filePanel.match(/onClick=\{props\.onExportPagesPdf\}/g) ?? []).length, 2)
   assert.match(filePanel, /PDF \(pages\)/)
-  assert.match(app, /onExportPagesPdf=\{\(\) => void exportPagesPdf\(\)/)
+  assert.match(app, /onExportPagesPdf=\{\(\) => \{ const only = exportPagesIndices\(\); if \(only === null\) return; void exportPagesPdf\(only\)/)
   assert.match(docs, /fullSheet: true, transparent/)
   assert.match(docs, /window\.setTimeout\(resolve, 0\)/)
   assert.match(docs, /pdfPageSize\(page, sheet\)/)

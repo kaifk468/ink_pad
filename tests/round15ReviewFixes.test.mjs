@@ -53,7 +53,7 @@ test('add / insert / duplicate page commit the code editor and dismiss the move 
 
 test('inline rename field is cleared on document load and viewport change', () => {
   assert.match(app, /loadDocument: \(loaded, startPage, atPageTop\) => \{\s*resetInteractionState\(\)\s*setInlineRename\(null\)/)
-  assert.match(app, /const applyViewport = \(viewport: Viewport, gesture = false\) => \{\s*pinnedStackPageRef\.current = null\s*setInlineRename\(null\)/)
+  assert.match(app, /const applyViewport = \(viewport: Viewport, gesture = false, skipRender = false\) => \{\s*pinnedStackPageRef\.current = null\s*setInlineRename\(null\)/)
 })
 
 test('backup reminder is memoised on its ticks, storage kind and library size', () => {

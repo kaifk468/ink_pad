@@ -38,7 +38,7 @@ export type TallPngLayout = {
 }
 
 /**
- * Where every page goes. All `pageCount` pages are kept (blank ones too), so the numbering matches the diagram. The requested
+ * Where every page goes. `pageCount` is the number of pages stacked (all of them, blank ones too, or just the chosen range; tops[k] is the k-th stacked page). The requested
  * `scale` (1 or 2 pixels per sheet unit) is reduced uniformly when the picture would pass TALL_PNG_MAX_SIDE or TALL_PNG_MAX_PIXELS.
  */
 export function tallPngLayout(sheet: { width: number; height: number }, pageCount: number, gap: number, scale: number): TallPngLayout {
@@ -56,6 +56,14 @@ export function tallPngLayout(sheet: { width: number; height: number }, pageCoun
   const tops = Array.from({ length: count }, (_, index) => index * step)
   // Floors keep the picture inside both caps even after rounding.
   return { ratio, scaled, width: pageWidth, height: tops[count - 1] + pageHeight, pageWidth, pageHeight, tops }
+}
+
+/** Width of the thin edge drawn around each stacked page, in pixels at scale 1 (scaled with the picture). */
+export const TALL_PNG_EDGE_WIDTH = 2
+
+/** The edge line's width in pixels for a layout ratio (at least 1 pixel). */
+export function tallPngEdgeWidth(ratio: number): number {
+  return Math.max(1, Math.round(TALL_PNG_EDGE_WIDTH * ratio))
 }
 
 /** Progress text while the pages are drawn into the picture. */

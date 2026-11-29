@@ -1066,3 +1066,76 @@ The round 13 / 14 page plan is done (sizes, picker, scaling, page PDF, vertical 
 - Done: #375 insert page before (64e8ec2), #376 go to page rows (64e8ec2), #377 scroll-layout right-click switches page (64e8ec2, pin fix a1020a7), #382 desktop double-click rename of page labels and lane headers (64e8ec2), #378 PDF page numbers (817cfe7), #379 PNG all pages one image (817cfe7, cap / retry / gap fill a1020a7), #381 lane tints (ebfc29c), #380 backup reminder (efb9e60, works before the library is opened e429da8), #383 / #384 notebook starters (efb9e60, open at the page top e429da8).
 - Decisions taken while building: insert-before keeps addPage's rule (nothing happens on a blank page, two blank pages in a row are pointless); the desktop page chip right-click opens a one-row menu "Insert page before this one" (no new always-visible button); go-to-page rows replace the old rows that existed only for named pages; the page labels stay pointer-events none (pen untouched) and the double-click is hit-tested in the desktop canvas double-click handler; the PDF footer is drawn into each page picture (the PDF only embeds images), grey on white / board ink on dark boards; the tall PNG keeps blank pages so numbers match, and fills the gaps with the board colour (transparent when Transparent is on); lane tints are the board ink at 5% (light ink 7%) on every other lane, header included; a `tint: false` from a file is dropped quietly (no InkPad wrote it); the reminder counts the open diagram when the library list is not loaded; the Study notes starter forces A4 portrait + Lined + scroll and keeps the chosen board; starters open at Fit width with the page top.
 - Known / not done: in the tall PNG the pages are not separated visually on a board background (gap = board colour); a starter on the tablet opens at Fit width, small text until zooming; lane-header rename is desktop only (tablet keeps the menu field); multi-page export tiles are now enabled from a blank page, but single-page PNG / SVG still follow the current page.
+
+## Round 16 — 2026-11-29 (branch desktop-20x) — normal mix: data safety, page follow-ups, desktop flow
+
+The page plan (rounds 13-15) is done, so this round keeps the normal mix. Data safety leads (two items), then page follow-ups that finish journeys rounds 14-15 opened, then desktop flow. Opus planned; Sonnet agents build in parallel worktrees.
+
+### User journeys walked (friction found, on top of round 15)
+1. Erased half a diagram by mistake yesterday; it autosaved and undo history is gone after closing. Only a library backup (if one exists) can bring it back, and that restores everything or nothing.
+2. Lost one diagram in Drive and wants it back from last week's backup: the restore preview lists counts and conflicts but restores the whole library; there is no way to pick just one diagram or one folder.
+3. Laptop: dragging a box to a spot just off screen means drop, pan, pick up again; the same for resizing a big lane box or dragging a connector end to a box out of view, and for a marquee bigger than the view.
+4. A4 notes / a slide page: centring a title or a diagram on the page is done by eye (align works only between selected items).
+5. Printing pages 3-5 of a 12-page A4 notebook: the page PDF always prints all pages; PNG (each page) zips all.
+6. The tall "all pages" PNG on a dark or chalk board: page boundaries disappear (gap = board colour, round 15 known issue).
+7. Study notes starter has a "Contents" page, but filling it means typing every page name by hand and keeping it in order.
+8. Reusing the Requirements page of one interview in a new diagram: copy all items, make a new diagram, set the same page size / board / canvas, paste.
+9. Presenting a design: the chooser has notebook starters but no slide deck starter; every deck starts with a blank 16:9 page and the same five headings.
+10. Library: an older diagram that is A4 or Scroll shows no badge until it is saved again (round 14 known issue).
+11. Checked and already covered (no work): arrowheads per end (exists), tidy layout (exists), two-finger tap undo (exists), group expansion (exists), find across pages (exists), Open rows in the palette (exist), move to page (exists on both devices).
+
+### Candidates (problem · who/how often · benefit · risk · size · decision)
+| # | Idea | User problem | Who / how often | Benefit | Risk | Size | Decision |
+|---|---|---|---|---|---|---|---|
+| 403 | Edge auto-pan while dragging (move, resize, connector end, marquee) with mouse or pen | Targets just off screen need drop-pan-repick | desktop, often; tablet selection moves sometimes | high | medium (drag paths; never while inking) | M | **picked** |
+| 404 | Selective restore: tick folders / diagrams in the restore preview, filter by name | Restoring one lost diagram restores everything | anyone recovering data | high (safety) | medium (restore plan) | M | **picked** |
+| 405 | Local version history per diagram: snapshots on this device, "Versions" dialog, Open as a copy (never overwrites) | Autosaved mistakes cannot be undone after closing | everyone, rarely but painfully | high (safety) | medium-high (IndexedDB quota, save path) | M-L | **picked** |
+| 406 | Page range for multi-page exports (PDF pages, PNG each page, PNG all pages): All / Current / "2-4, 7" | Printing a few pages | print users, sometimes | medium | low | S-M | **picked** |
+| 407 | Insert page list (contents): a text item listing "1. Name" for every page | Typing a contents page by hand | study notes, sometimes | medium | low (ordinary text item) | S | **picked** |
+| 408 | Copy this page to a new diagram (same size, board, canvas type, layout) | Reusing a page elsewhere | interview prep, sometimes | medium | medium (new diagram save path) | S-M | **picked** |
+| 409 | Page edges in the tall PNG (thin sheet-border line around each page) | Page boundaries vanish on dark boards | scroll users exporting | low-medium | low | S | **picked** |
+| 410 | Library badge computed on open, not only after the next save (#394) | Old A4 / scroll diagrams show no badge | sometimes | low | low | S | **picked** |
+| 411 | Center on page: selection centred horizontally / vertically / both on the sheet | Centring by eye on A4 / slides | slide and A4 users, often | medium | low | S | **picked** |
+| 412 | Slide deck starter (16:9, 5 named pages with headings) in the chooser's Notebook row | Every deck starts blank | presenters, sometimes | medium | low (ordinary items, named pages) | S | **picked** |
+| 413 | Minimap of the whole stack (#385) | Scroll overview | scroll users | medium | medium (minimap geometry, redraw cost) | M | idea (overview + go-to-page cover it) |
+| 414 | Drag a selection across a page break (#386) | Moving between pages | sometimes | medium | high | M | idea |
+| 415 | Automatic backup to a device folder (#393) | Forgetting | everyone | medium | medium (permission prompts each session) | M | idea (reminder exists; versions cover the single-diagram case) |
+| 416 | Restore preview with thumbnails (#392) | Choosing what to restore | rare | low | medium | M | idea (selective restore first) |
+| 417 | Swimlane-aware Mermaid export (#310) | Lanes lost in Mermaid | rare | low | medium | M | idea |
+| 418 | Slide frame guides on the standard page (#370) | Fit to a slide | presenters | low | low | S | idea (Slide size + center on page cover it) |
+| 419 | Custom sheet colour (#391) | Personal paper | rare | low | low | S | idea |
+| 420 | Per-page sheet tint (#402) | Section colours | rare | low | medium | M | idea |
+| 421 | Scribble to erase (#395) | Faster erase | tablet | medium | high (pen code) | M | skipped: pen path untouched this round |
+| 422 | Insert table (#396) | Tables in design notes | sometimes | medium | medium-high | L | idea |
+| 423 | Images on the canvas (#397) | Screenshots in notes | sometimes | medium | high (new kind, Drive size) | L | idea |
+| 424 | Obstacle-avoiding connector routing (#389) | Busy diagrams | often | high | high | L | idea (needs its own round) |
+| 425 | Contents list that updates itself when pages change | Stale contents | study notes | low | medium (derived item would break "no derived items") | M | skipped: AGENTS.md forbids derived render artifacts as items; #407 inserts a plain list the user can re-insert |
+| 426 | Starters on the tablet open at a readable zoom | Small text at Fit width | tablet | low | low | S | idea (needs the tablet to judge) |
+| 427 | Cornell summary quick label (#315) | Writing the summary heading | Cornell users | low | low | S | idea |
+| 428 | Move pages between diagrams (cut, not copy) | Splitting a notebook | rare | low | medium-high (deletes from source) | M | skipped: copy (#408) + delete page is safer |
+
+### Decisions (Kaif can reverse any of these)
+- Edge auto-pan runs only during edit drags (move, resize, connector end / bend, marquee) with a mouse or a pen; never while drawing ink, erasing or lassoing, and never for touch (touch is pinch / pan). It starts after the pointer has been within 32 px of the canvas edge for 150 ms, speed grows toward the edge (max about 18 px per frame), and it stops when the pointer leaves the band or the drag ends. Workspace bounds still clamp everything.
+- Versions are kept only in this browser (IndexedDB), never uploaded. A snapshot is taken when a diagram is opened (its state before this session's edits) and then on save at most every 10 minutes when the content changed; at most 30 versions and 20 MB per diagram, 150 MB in all, oldest dropped first. Restoring never overwrites: "Open as a copy" saves a new diagram "<title> (version <date time>)" next to the original. Versions are keyed by storage kind + document id.
+- Selective restore keeps every existing conflict rule; unticked diagrams are reported as "not selected", never touched. Ticking a folder ticks its subtree; a ticked diagram brings its folder path along.
+- Page range: one text field ("All" by default) shared by the three multi-page exports; invalid or out-of-range text disables the export with a reason; remembered per session only.
+- Insert page list is a plain text item (no live link); it is placed at the view centre of the current page with the default text style.
+- Copy page to a new diagram creates the new diagram in the same folder and storage, keeps the page's items, name, size, board, canvas type, lanes settings and layout; the original is untouched; a toast offers "Open".
+- Center on page uses the effective sheet of the current page; locked items do not move; it is one undo step.
+
+### Acceptance criteria (picked items)
+403. Desktop: dragging a selected box (or a resize handle, a connector end, or a marquee) to the canvas edge and holding there scrolls the view toward that edge; the item keeps following the pointer; releasing drops it where the pointer is; drawing a stroke at the edge never scrolls. Tablet: the same with the pen while moving a selection; fingers unchanged.
+404. In the restore preview the user sees the backup's folders and diagrams as a tree with ticks (all ticked), a name filter and All / None; "Restore" brings back only the ticked diagrams (with their folders), the report counts the rest as not selected, and running it twice with Skip makes no duplicates.
+405. The user opens "Versions…" (hamburger menu, palette, both devices) and sees this diagram's saved versions newest first (time, pages, items); "Open as a copy" opens a new diagram with that content next to the original, and the original is unchanged.
+406. In the export dialog the user types "2-4" in Pages and PDF (pages) gives a 3-page PDF; "Current" gives only the shown page; "9" on a 5-page diagram shows "Pages 1-5 only" and disables the button.
+407. The user chooses "Insert page list" (palette, Page section of both menus) and a text item "1. Contents / 2. Requirements / …" appears in view, one line per page, unnamed pages as "Page n".
+408. The user chooses "Copy page to a new diagram" (palette, page overview, desktop page chip menu) and sees a toast "Copied to <title> · Open"; the new diagram has the page with the same look; the original diagram is unchanged.
+409. The tall PNG on Dark / Chalk boards shows a thin edge around each page; on Clean the edge is the existing sheet border colour; Transparent unchanged.
+410. Opening the library after opening an older A4 / scroll diagram shows its badge without saving it again (badge computed from the loaded document, cached).
+411. With a selection, "Center on page" (desktop context menu Align, tablet context panel, palette; horizontal, vertical, both) moves it so its bounding box centre is the sheet centre; one Ctrl+Z puts it back.
+412. The new-diagram chooser's Notebook row offers "Slide deck (16:9, 5 pages)": Title, Problem, Architecture, Trade-offs, Questions, each with a heading; the chosen board is kept; not remembered for Ctrl+N.
+
+### Round 16 result (2026-11-29)
+- Done: #404 selective restore (fdc0b55; pairing fix 678ed83), #405 local version history (ae2cec1; hard cap, quota, rekey, raw lossy text 678ed83), #406 page range (be9e6e0; fail-closed + reset per diagram ef5922c), #409 tall PNG page edges (c8d2195), #412 slide deck starter (a144d1c), #407 insert page list (891ca2e), #410 badge on open (034c743; keyed per storage ef5922c), #408 copy page to a new diagram (8d5faac; folder lookup 678ed83), #403 edge auto-pan (4e43314; arms only after the drag has started, one redraw per frame, stops at the page edge in scroll layout ef5922c), #411 center on page (8e40053).
+- Decisions taken while building: edge auto-pan dispatches a synthetic pointermove so the existing drag code runs unchanged; it uses the strict clamp (no rubber band) and blocks the scroll-layout page switch while it runs; the band is the canvas rect (the desktop rail overlaps the right band, fine because the desk is there). Versions skip saves within 10 minutes, ignore `updatedAt` for change detection, are kept when a diagram is deleted (they count toward the hard 150 MB cap and go first), and are skipped when the browser reports storage above 80%; the open diagram's versions are never pruned. Selective restore pairs same-named diagrams over the whole backup, so ticking only some rows never changes which existing diagram a row matches. Page range: empty = All, original page numbers kept in PDF footers and zip names, reset to All when another diagram opens. Copy page title "<title> – <page name or page n>". The deck starter forces Slide 16:9 + separate pages and keeps the board / canvas. Center on page buttons on the panel read "Left–right / Top–bottom / Both" (walk fix).
+- Known / not done: edge auto-pan feel with a real mouse and S Pen is unverified (headless only); the versions IndexedDB path, quota behaviour and estimate() were not exercised in a real browser profile beyond the headless walk; the restore preview paragraph counts the whole backup, the summary line counts the selection; a snapshot already being written during a rename can still land under the old key (healed by the next open / save).

@@ -135,6 +135,7 @@ type ContextPanelProps = {
   movePages?: { chips: Array<{ action: string; chip: string; label: string }>; onMove: (action: string) => void } | null
   group?: { canGroup: boolean; canUngroup: boolean; onGroup: () => void; onUngroup: () => void } | null
   /** Flip selection (2+ unlocked items, or one stroke / connector; desktop and tablet). */
+  centerPage?: { onCenter: (op: 'horizontal' | 'vertical' | 'both') => void } | null
   flip?: { onFlip: (axis: 'horizontal' | 'vertical') => void } | null
   /** Same size (2+ boxes selected, desktop and tablet): the largest width / height wins. */
   sameSize?: { onSameSize: (mode: 'width' | 'height' | 'both') => void } | null
@@ -330,6 +331,18 @@ export function ContextPanel(props: ContextPanelProps) {
         <div className="selection-actions">
           <button className="clear-selection-button" type="button" disabled={!props.arrange.canDistribute} aria-label="Distribute horizontally" title="Equal gaps left to right (3 or more items)" onClick={() => props.arrange?.onDistribute('horizontal')}>Horizontally</button>
           <button className="clear-selection-button" type="button" disabled={!props.arrange.canDistribute} aria-label="Distribute vertically" title="Equal gaps top to bottom (3 or more items)" onClick={() => props.arrange?.onDistribute('vertical')}>Vertically</button>
+        </div>
+      </div>}
+    </>
+  )
+  const centerPageEl = (
+    <>
+      {props.centerPage && <div className="center-page-controls" role="group" aria-label="Center on page">
+        <span className="panel-label">Center on page</span>
+        <div className="selection-actions">
+          <button className="clear-selection-button" type="button" aria-label="Center on page horizontally" title="Centre the selection left to right on the page" onClick={() => props.centerPage?.onCenter('horizontal')}>Left–right</button>
+          <button className="clear-selection-button" type="button" aria-label="Center on page vertically" title="Centre the selection top to bottom on the page" onClick={() => props.centerPage?.onCenter('vertical')}>Top–bottom</button>
+          <button className="clear-selection-button" type="button" aria-label="Center on page" title="Centre the selection on the page both ways" onClick={() => props.centerPage?.onCenter('both')}>Both</button>
         </div>
       </div>}
     </>
@@ -757,7 +770,7 @@ export function ContextPanel(props: ContextPanelProps) {
   const tabletBody = (
     <>
       {props.showStyle && <>{colourEl}{widthEl}</>}
-      {selectionWidthEl}{lineStyleEl}{arrowheadsEl}{layerEl}{groupEl}{changeShapeEl}{selectionToolsEl}{movePagesEl}{arrangeEl}{flipEl}{sameSizeEl}{boundaryToolsEl}
+      {selectionWidthEl}{lineStyleEl}{arrowheadsEl}{layerEl}{groupEl}{changeShapeEl}{selectionToolsEl}{movePagesEl}{arrangeEl}{centerPageEl}{flipEl}{sameSizeEl}{boundaryToolsEl}
       {selColorEl}{fillEl}{newShapeDefaultEl}{cornersEl}{logoColorEl}{rotationEl}{codeEl}{eraserEl}{fontsEl}{alignEl}{connSizeEl}{textSizeEl}{clearEl}{copyEl}{deleteEl}{relationshipEl}
     </>
   )
@@ -768,7 +781,7 @@ export function ContextPanel(props: ContextPanelProps) {
     width: <>{props.showStyle && widthEl}{selectionWidthEl}</>,
     style: <>{lineStyleEl}{arrowheadsEl}{fillEl}{cornersEl}{logoColorEl}{codeEl}{relationshipEl}</>,
     layer: <>{layerEl}{groupEl}</>,
-    arrange: <>{arrangeEl}{flipEl}{sameSizeEl}</>,
+    arrange: <>{arrangeEl}{centerPageEl}{flipEl}{sameSizeEl}</>,
     actions: <>{clearEl}{copyEl}{deleteEl}</>,
     more: null,
   }

@@ -726,6 +726,24 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .app-shell[data-input-mode="desktop"] .backup-dialog .backup-choice input, .app-shell[data-input-mode="desktop"] .backup-dialog .backup-progress { accent-color: var(--ip-accent); }
 .app-shell[data-input-mode="desktop"] .backup-dialog .backup-choice label { min-height: 36px; }
 .app-shell[data-input-mode="desktop"] .backup-dialog .file-panel-actions button { min-height: 36px; border-radius: var(--ip-radius-control); }
+/* Selective restore (round 16, #404): tree list in the restore preview */
+.backup-dialog .backup-tree { margin-top: 12px; }
+.backup-dialog .backup-tree-tools { display: flex; gap: 8px; align-items: center; }
+.backup-dialog .backup-tree-filter { flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; font: inherit; border: 1px solid #c9ccd2; border-radius: 8px; }
+.backup-dialog .backup-tree-tools button { min-height: 44px; min-width: 56px; }
+.backup-dialog .backup-tree-summary { margin: 8px 0 4px; font-size: 13px; font-weight: 600; }
+.backup-dialog .backup-tree-list { list-style: none; margin: 0; padding: 0; max-height: 240px; overflow: auto; border: 1px solid #e0e2e6; border-radius: 8px; }
+.backup-dialog .backup-tree-list li { padding-right: 8px; }
+.backup-dialog .backup-tree-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding-left: 8px; cursor: pointer; }
+.backup-dialog .backup-tree-row input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: #475fdb; }
+.backup-dialog .backup-tree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.backup-dialog .backup-tree-note { flex: none; font-size: 12px; color: #777c85; }
+.backup-dialog .backup-tree-row:focus-within { outline: 2px solid #475fdb; outline-offset: -2px; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-tree-filter { min-height: 36px; border-color: var(--ip-border, #c9ccd2); border-radius: var(--ip-radius-control); }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-tree-tools button { min-height: 36px; border-radius: var(--ip-radius-control); }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-tree-row { min-height: 32px; }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-tree-row input { accent-color: var(--ip-accent); }
+.app-shell[data-input-mode="desktop"] .backup-dialog .backup-tree-note { color: var(--ip-muted); }
 
 /* Dev-only (?debug=on): which drawing path is active and how much ink counts as visible. */
 .draw-readouts { position: absolute; left: 8px; bottom: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; pointer-events: none; z-index: 5; }
@@ -918,8 +936,8 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .zoom-controls .zoom-indicator.zoom-indicator-button { width: auto; min-width: 58px; height: 48px; padding: 0 4px; font-size: 14px; font-weight: 700; line-height: 1.2; }
 
 /* Desktop panel: width of the selection, line style, arrowheads, layer order, align and distribute. */
-.context-panel .selection-width, .context-panel .line-style-controls, .context-panel .arrowhead-controls, .context-panel .layer-controls, .context-panel .arrange-controls, .context-panel .change-shape-controls { display: flex; flex-direction: column; gap: 8px; }
-.context-panel.desktop-left .layer-controls .clear-selection-button, .context-panel.desktop-left .arrange-controls .clear-selection-button, .context-panel.desktop-left .change-shape-controls .clear-selection-button { min-height: 32px; height: 32px; }
+.context-panel .selection-width, .context-panel .line-style-controls, .context-panel .arrowhead-controls, .context-panel .layer-controls, .context-panel .arrange-controls, .context-panel .center-page-controls, .context-panel .change-shape-controls { display: flex; flex-direction: column; gap: 8px; }
+.context-panel.desktop-left .layer-controls .clear-selection-button, .context-panel.desktop-left .arrange-controls .clear-selection-button, .context-panel.desktop-left .center-page-controls .clear-selection-button, .context-panel.desktop-left .change-shape-controls .clear-selection-button { min-height: 32px; height: 32px; }
 .context-panel .line-style-controls .routing-toggle button, .context-panel .arrowhead-controls .routing-toggle button { display: inline-flex; align-items: center; justify-content: center; padding: 0 8px; }
 
 /* Desktop toast: fixed at the bottom centre, so showing it never moves anything. */
@@ -990,6 +1008,8 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .page-tile-bar button { display: grid; place-items: center; width: 44px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #343944; cursor: pointer; touch-action: manipulation; }
 .page-tile-bar button:hover:not(:disabled) { background: #f1f2f5; }
 .page-tile-bar button:disabled { opacity: .3; cursor: default; }
+.page-tile-copy { width: 100%; min-height: 44px; margin-top: 4px; padding: 0 10px; border: 1px solid #d5d9e2; border-radius: 10px; background: #fff; color: #343944; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.page-tile-copy:hover { background: #f1f2f5; }
 .page-tile-name { box-sizing: border-box; width: 100%; min-height: 32px; padding: 4px 8px; border: 1px solid #d9dce2; border-radius: 8px; background: #fff; color: #343944; font: inherit; font-size: 13px; text-align: center; }
 .page-tile-name::placeholder { color: #9aa1ae; }
 .page-tile-number { font-weight: 700; color: #343944; }
@@ -1084,6 +1104,26 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .home-new-starter { min-height: 44px; padding: 0 14px; border: 1px solid var(--ip-line, #c9ced8); border-radius: 10px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; touch-action: manipulation; }
 .home-new-starter:hover { background: rgba(120, 130, 160, .12); }
 
+/* Versions dialog (#405) */
+.versions-dialog .versions-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 52vh; overflow: auto; display: grid; gap: 4px; }
+.versions-dialog .versions-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 6px 4px; border-bottom: 1px solid rgba(120, 124, 133, .25); }
+.versions-dialog .versions-text { display: grid; gap: 2px; min-width: 0; font-size: 14px; }
+.versions-dialog .versions-detail { font-size: 12px; color: #777c85; }
+.versions-dialog .versions-open { flex: none; min-height: 44px; min-width: 44px; padding: 0 14px; }
+.versions-dialog .versions-message, .versions-dialog .versions-empty { margin-top: 10px; }
+.app-shell[data-input-mode="desktop"] .versions-dialog .versions-row { min-height: 40px; }
+.app-shell[data-input-mode="desktop"] .versions-dialog .versions-open { min-height: 36px; border-radius: var(--ip-radius-control); }
+.app-shell[data-input-mode="desktop"] .versions-dialog .versions-detail { color: var(--ip-muted); }
+
+/* Export dialog: the shared "Pages" field of the multi-page exports (round 16, #406). */
+.export-pages-field { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.export-pages-label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.export-pages-label input { width: 9em; min-height: 36px; padding: 4px 8px; font: inherit; }
+.export-pages-label input[aria-invalid="true"] { border-color: #c0392b; }
+.export-pages-chip { min-height: 36px; padding: 4px 12px; font-size: 13px; }
+.export-pages-chip[aria-pressed="true"] { font-weight: 600; }
+.export-pages-error, .file-panel .export-pages-field .export-pages-error { flex-basis: 100%; margin: 0; color: #c0392b; }
+
 /* Desktop navigation sheet (docs/ui-design-brief.md section 8). Tablet keeps the .menu-panel dropdown above. */
 .app-shell[data-input-mode="desktop"] .ms-sheet { position: fixed; z-index: 6; left: 16px; top: 72px; bottom: 90px; display: flex; flex-direction: column; width: 320px; max-width: calc(100vw - 32px); box-sizing: border-box; overflow: hidden; border: 1px solid var(--ip-line); border-radius: var(--ip-radius-sheet); background: var(--ip-surface); color: var(--ip-text); box-shadow: var(--ip-shadow-3); animation: ms-in var(--ip-dur-sheet) var(--ip-ease-out) both; }
 @keyframes ms-in { from { opacity: 0; transform: translateX(var(--ip-slide-x, -16px)); } to { opacity: 1; transform: none; } }
@@ -1167,3 +1207,4 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .app-shell[data-input-mode="desktop"] .export-more[open] > summary::before { transform: rotate(45deg); }
 .app-shell[data-input-mode="desktop"] .export-more > summary:focus-visible { outline: 2px solid var(--ip-accent, #2b4fd8); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .app-shell[data-input-mode="desktop"] .export-more > summary::before { transition: none; } }
+

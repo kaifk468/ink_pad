@@ -23,8 +23,9 @@ export type BackupApi = {
   readFile(file: File): Promise<ReadBackupResult>
   /** null when the person closed the folder picker. */
   readFolder(): Promise<ReadBackupResult | null>
-  plan(backup: BackupModel, target: RestoreTarget): Promise<RestorePlan>
-  restore(backup: BackupModel, target: RestoreTarget, conflict: ConflictRule, onProgress: (done: number, total: number) => void, isCancelled: () => boolean): Promise<RestoreReport>
+  plan(backup: BackupModel, target: RestoreTarget, selected?: ReadonlySet<string>): Promise<RestorePlan>
+  /** `selected` = the ticked entry keys (round 16); undefined restores everything. */
+  restore(backup: BackupModel, target: RestoreTarget, conflict: ConflictRule, onProgress: (done: number, total: number) => void, isCancelled: () => boolean, selected?: ReadonlySet<string>): Promise<RestoreReport>
 }
 
 type Deps = {
@@ -158,15 +159,15 @@ export function createBackupApi(deps: Deps): BackupApi {
       return dir ? readBackupFolder(directoryReader(dir)) : null
     },
 
-    plan: (backup, target) => planRestore(backup, backendFor(target)),
+    plan: (backup, target, selected) => planRestore(backup, backendFor(target), { selected }),
 
-    restore: (backup, target, conflict, onProgress, isCancelled) => exclusive(async () => {
+    restore: (backup, target, conflict, onProgress, isCancelled, selected) => exclusive(async () => {
       const backend = backendFor(target)
       // the open diagram is saved first, and is never overwritten (it autosaves; a restore would race it)
       const inUse = backend === deps.getBackend()
       if (inUse) await deps.flushOpenDiagram?.()
       const openId = inUse ? deps.getOpenDocumentId?.() ?? null : null
-      const report = await restoreBackup(backup, backend, { conflict, onProgress, isCancelled, protectedIds: openId ? [openId] : [] })
+      const report = await restoreBackup(backup, backend, { conflict, onProgress, isCancelled, selected, protectedIds: openId ? [openId] : [] })
       if (report.starredIds.length > 0) deps.addLocalStars(report.starredIds)
       await deps.refreshLibrary()
       return report

@@ -13,6 +13,8 @@ type PageControlsProps = {
   onAdd: () => void
   /** Desktop: right-click on the page chip offers "Insert page before this one" (same availability as add). */
   onInsertBefore?: () => void
+  /** Desktop chip menu: copies this page to a new diagram (#408). */
+  onCopyToDiagram?: () => void
   /** Copies this page (items, connectors, groups) right after it. */
   onDuplicate: () => void
   /** False at the page limit. */
@@ -30,7 +32,7 @@ type PageControlsProps = {
 const icon = { viewBox: '0 0 24 24', width: 20, height: 20, 'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 
 /** Slim vertical strip above the minimap (previous, number over total, next, add, delete). One page: "1 / 1" and add. Several pages: also previous, next and delete (delete can be undone for a few seconds). */
-export function PageControls({ index, count, canAdd, addHint, onPrevious, onNext, onAdd, onInsertBefore, onDuplicate, canDuplicate, duplicateHint, onDelete, onOverview, name = '', desktop = false }: PageControlsProps) {
+export function PageControls({ index, count, canAdd, addHint, onPrevious, onNext, onAdd, onInsertBefore, onCopyToDiagram, onDuplicate, canDuplicate, duplicateHint, onDelete, onOverview, name = '', desktop = false }: PageControlsProps) {
   const several = count > 1
   const [chipMenu, setChipMenu] = useState<{ x: number; y: number } | null>(null)
   useEffect(() => {
@@ -45,16 +47,17 @@ export function PageControls({ index, count, canAdd, addHint, onPrevious, onNext
     <div className={name ? 'page-controls has-name' : 'page-controls'} role="group" aria-label="Pages">
       {several && <button type="button" aria-label="Previous page" title="Previous page" onClick={onPrevious} disabled={index <= 0}><svg {...icon}><path d="M6 15l6-6 6 6" /></svg></button>}
       {desktop
-        ? <output className="page-indicator page-indicator-inline" onContextMenu={onInsertBefore ? (event) => { event.preventDefault(); setChipMenu({ x: event.clientX, y: event.clientY }) } : undefined} aria-label={desktopPageAria(index, count, name)} title={desktopPageAria(index, count, name)}><span>{index + 1}</span><i aria-hidden="true">/</i><small>{count}</small>{name && <em className="page-indicator-name">{pageStripName(name)}</em>}</output>
+        ? <output className="page-indicator page-indicator-inline" onContextMenu={onInsertBefore || onCopyToDiagram ? (event) => { event.preventDefault(); setChipMenu({ x: event.clientX, y: event.clientY }) } : undefined} aria-label={desktopPageAria(index, count, name)} title={desktopPageAria(index, count, name)}><span>{index + 1}</span><i aria-hidden="true">/</i><small>{count}</small>{name && <em className="page-indicator-name">{pageStripName(name)}</em>}</output>
         : <output className="page-indicator" aria-label={`Page ${pageLabel(index, count, name)}`} title={name ? pageLabel(index, count, name) : undefined}><span>{index + 1}</span><small>{count}</small>{name && <em className="page-indicator-name">{pageStripName(name)}</em>}</output>}
       {several && <button type="button" aria-label="Next page" title="Next page" onClick={onNext} disabled={index >= count - 1}><svg {...icon}><path d="M6 9l6 6 6-6" /></svg></button>}
       <button type="button" className="page-add" aria-label="Add page after this one" title={addHint} onClick={onAdd} disabled={!canAdd}><svg {...icon}><path d="M12 5v14M5 12h14" /></svg></button>
       <button type="button" className="page-duplicate" aria-label="Duplicate page" title={duplicateHint} onClick={onDuplicate} disabled={!canDuplicate}><svg {...icon} strokeWidth={1.8}><rect x="8" y="8" width="11" height="11" rx="2" /><path d="M16 5H7a2 2 0 0 0-2 2v9" /></svg></button>
       <button type="button" className="page-overview" aria-label="Page overview" title="Page overview" onClick={onOverview}><svg {...icon} strokeWidth={1.8}><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" /></svg></button>
       {several && <button type="button" className="page-delete" aria-label="Delete this page" title="Delete this page" onClick={onDelete}><svg {...icon} strokeWidth={1.8}><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></svg></button>}
-      {chipMenu && onInsertBefore && (
-        <div className="canvas-context-menu" role="menu" style={{ left: Math.max(8, Math.min(chipMenu.x, window.innerWidth - 220)), top: Math.max(8, Math.min(chipMenu.y, window.innerHeight - 48)), width: 'auto' }} onPointerDown={(event) => event.stopPropagation()}>
-          <button type="button" role="menuitem" disabled={!canAdd} title={addHint} onClick={() => { setChipMenu(null); onInsertBefore() }}>Insert page before this one</button>
+      {chipMenu && (onInsertBefore || onCopyToDiagram) && (
+        <div className="canvas-context-menu" role="menu" style={{ left: Math.max(8, Math.min(chipMenu.x, window.innerWidth - 220)), top: Math.max(8, Math.min(chipMenu.y, window.innerHeight - 80)), width: 'auto' }} onPointerDown={(event) => event.stopPropagation()}>
+          {onInsertBefore && <button type="button" role="menuitem" disabled={!canAdd} title={addHint} onClick={() => { setChipMenu(null); onInsertBefore() }}>Insert page before this one</button>}
+          {onCopyToDiagram && <button type="button" role="menuitem" onClick={() => { setChipMenu(null); onCopyToDiagram() }}>Copy page to a new diagram</button>}
         </div>
       )}
     </div>

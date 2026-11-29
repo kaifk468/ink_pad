@@ -3,7 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from 'react-dom'
 import { compactAfterErase } from './app/eraserCompaction'
 import { createEraserStroke, eraserCursorDiameter, getEraserSweepPoints } from './eraserInput'
-import { alignMoves, applyMoves, canAlign, canDistribute, distributeMoves, type AlignOp, type DistributeOp } from './arrange'
+import { edgePanArmedByDistance, edgePanPointerAllowed, edgePanStep, edgePanStopAtBounds, type EdgePanState } from './edgePan'
+import { alignMoves, applyMoves, canAlign, canCenterOnPage, centerOnPageMoves, type CenterOp, canDistribute, distributeMoves, type AlignOp, type DistributeOp } from './arrange'
 import { CONNECTOR_SNAP_TOLERANCE, arrowEndsChoice, setSelectedArrowsTwoWay, restrokeItems, selectionStrokeWidth, selectionHasOutlineWidth, selectionDash, setLineDash, hasLineDash, selectionArrowheads, selectionHasArrowheads, setArrowheads, reorderItems, type LayerMove, type LineDash, type Arrowheads, CanvasSnapshotHistory, itemCenter, angleFromCenter, hitRotateHandle, isRotatable, itemAngle, nearestConnectorAngle, rotateHandle, setItemAngle, snapAngle, createShapeBox, recolorItems, selectionColor, type ShapeKind, allCanvasItemKeys, isItemLocked, setItemsLocked, canvasItemKey, appendedItemsForRendering, canvasItemsForRendering, cloneCanvasItems, createConnector, deleteCanvasItemsByKey, detachConnectorsFromRectangles, getCanvasSelectionBounds, rotatedItemBounds, getRectangleResizeHandles, getResizedRectangleBounds, hitTestRectangleResizeHandle, resizeRectangleItems, resizeSelectedItems, resizeTextItem, reverseConnectorDirection, snapConnectorEndpoint, type SnappedConnectorEndpoint, translateSelectedItems, updateConnectorRelationship, updateConnectorRouting, type ConnectorRouting } from './canvasModel'
 import { QUICK_CONNECT_DOUBLE_CLICK_MS, TABLET_QUICK_CONNECT_TAP_SLOP_PX, hitQuickConnect, quickConnectButtons, quickConnectFits, quickConnectHeadEnds, quickConnectHint, type QuickConnectDirection } from './quickConnect'
 import { CONNECTOR_CLICK_SLOP_PX, connectorHandlePositions, bendForDrag, hitConnectorHandle, hitConnectorLabel, moveConnectorEndpoint, setConnectorBend, snapEndpointTarget, soleSelectedConnector, toggleConnectorRouting, type ConnectorHandleKind } from './connectorHandles'
@@ -110,12 +111,14 @@ import { buildExcalidrawItems, excalidrawInsertMessage, isExcalidrawText } from 
 import type { ExcalidrawResult } from './excalidrawImport'
 import { isOwnClipboardText } from './systemPaste'
 import { freeInsertOffset } from './insertPlacement'
+import { pageListText } from './pageList'
 import { buildMermaidDiagram, isMermaidText, MAX_MERMAID_TEXT, mermaidInsertMessage } from './mermaidImport'
 import { DIAGRAM_TEMPLATES, buildTemplate } from './diagramTemplates'
 import { addUserTemplate, loadUserTemplates, newTemplateId, removeUserTemplate, saveUserTemplates, userTemplatesBlockedMessage, type UserTemplate } from './userTemplates'
 import { statusLabel } from './FilePanel'
 import { StoragePanel } from './StoragePanel'
 import { BackupDialog, type BackupDialogMode } from './app/BackupDialog'
+import { VersionsDialog } from './app/VersionsDialog'
 import { ChromeTooltip } from './app/ChromeTooltip'
 import { CLASS_BOX_DEFAULT_STROKE_WIDTH, EMPTY_CLASS_BOX, createClassBox, fitClassBoxBounds, isEmptyClassBox, normalizeClassBoxContent, sameClassBoxContent } from './classBoxLayout'
 import { buildEditedLabel, prepareEditorFit } from './textFit'
@@ -136,6 +139,7 @@ import { DEFAULT_ZOOM, INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM, SHEET_HEIGHT, SHEET_MIN
 import { tallPngToastText } from './pagesTallPng'
 import { activeSwitchShift, pageBreakLabel, pageBreakLabelColor, pageIndexAtY, pageOffsetY, pagePillText, sameStackKey, stackBounds, stackSheetPages, stackStride, visibleStackPages, type StackKey } from './pageStack'
 import { itemBottom, sheetHeightForItems } from './sheetGrowth'
+import { PAGE_RANGE_ALL, parsePageRange, type PageRangeResult } from './pageRange'
 import { chosenSheetSize, effectiveSheetSize, EMPTY_PAGE_SPEC, isFixedPageSize, knownPageSize, pageSizeLabel, pageSpecFor, PAGE_SIZES, samePageSpec, stablePageSpec, standardSheetSize, type PageOrient, type PageSizeWord, type PageSpec } from './pageSize'
 import { MAX_PAGES, canAddPage, clampPageIndex, duplicatePageItems, duplicatedPageName, goToPageRows, insertPageAfter, insertPageAt, movePage, indexAfterMove, removePageAt, writeLastPage } from './pages'
 import { MoveUndoBar, PageControls, PageUndoBar } from './app/PageControls'
@@ -319,6 +323,8 @@ function App() {
   const activeStrokeBoxRef = useRef<number | null>(null)
   const activeDividerRef = useRef<{ pointerId: number; rectangleId: number; which: InkBoxDivider; originalItems: CanvasItem[]; moved: boolean } | null>(null)
   const activeResizeRef = useRef<{ pointerId: number; rectangleId: number | null; selectedKeys: Set<string> | null; handle: RectangleResizeHandle; start: Point; originalBounds: RectangleBounds; originalItems: CanvasItem[]; moved: boolean; created?: boolean; labelKeys?: string[] } | null>(null)
+  /** Edge auto-pan (mouse / pen edit drags only): the last pointer position of the drag and the rAF loop that pans the view while it rests at the canvas edge. */
+  const edgePanRef = useRef<{ pointerId: number; init: PointerEventInit; state: EdgePanState; rafId?: number } | null>(null)
   /** A rotate-handle drag on the single selected label or plain shape. */
   const activeRotateRef = useRef<{ pointerId: number; key: string; originalItems: CanvasItem[]; moved: boolean } | null>(null)
   /** A drag or click on a handle of the single selected connector: `which` is an end, or the middle dot (a click toggles straight/elbow). `saved` = its one history step was recorded. `target` = box highlighted as the snap target. */
@@ -580,15 +586,20 @@ function App() {
   const pagesRef = useRef<Array<{ items: CanvasItem[]; history: CanvasSnapshotHistory | null; name?: string }>>([{ items: [], history: null }])
   const pageIndexRef = useRef(0)
   const [pageIndex, setPageIndex] = useState(0)
+  // The export dialog's "Pages" field (#406): remembered for the session only; one page means no field and every export is that page.
+  const [exportPagesText, setExportPagesText] = useState(PAGE_RANGE_ALL)
   const [pageCount, setPageCount] = useState(1)
+  const exportPagesRange = pageCount >= 2 ? parsePageRange(exportPagesText, pageCount, pageIndex) : ({ ok: true, indices: [0] } as PageRangeResult)
+  /** undefined = every page (one page); null = the typed range is invalid, so the export must not run. */
+  const exportPagesIndices = (): readonly number[] | undefined | null => (pageCount < 2 ? undefined : exportPagesRange.ok ? exportPagesRange.indices : null)
   // Page names live in the page slots (name?: string); this only makes the screen redraw when one changes.
   const [, setPageNamesTick] = useState(0)
 
   const {
     filePanelOpen, setFilePanelOpen, refreshLibrary, refreshLibraryIfStale, thumbnails, captureThumbnail, renderPageThumbnail, starredIds, toggleStar, docTitle, saveStatus, autosavePending, fileNotice, setFileNotice, library, folders, currentDocId,
-    storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine, backupReminderNotice, snoozeBackupNotice,
+    storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, versionsApi, lastBackupLine, backupReminderNotice, snoozeBackupNotice,
     newDiagramIn, createFolder, renameFolder, deleteFolder, releaseFolderTarget, moveDiagram, moveFolder,
-    loadForSearch, scheduleAutosave: scheduleAutosaveBase, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram,
+    loadForSearch, scheduleAutosave: scheduleAutosaveBase, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram, copyPageToNewDiagram,
     exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, exportPagesPdf, exportPagesPng, exportAllPagesPng, pagesPngBusy, copyPngToClipboard, transparentExport, setTransparentExport, pdfPageNumbers, setPdfPageNumbers, exportToNotebookLm, exportBusy,
   } = useDocuments({
     getItems: () => strokesRef.current,
@@ -601,6 +612,7 @@ function App() {
     loadDocument: (loaded, startPage, atPageTop) => {
       resetInteractionState()
       setInlineRename(null)
+      setExportPagesText(PAGE_RANGE_ALL) // a page range typed for another diagram means nothing here
       dismissDeletedPage()
       // Every page is cloned as plain data; the page to open on (the one you left, remembered on this device) becomes the live one.
       const loadedNames = normalizePageNames(loaded.pageNames, 1 + (loaded.pages?.length ?? 0))
@@ -797,7 +809,7 @@ function App() {
     return next
   }
   /** True while a gesture owns the view or the page (drag, resize, marquee, lasso, connector, text editing, a finger down): the page must not change under it. */
-  const stackSwitchBlocked = () => penBusy() || textEditorRef.current !== null || codeEditorRef.current !== null || touchNav.touchCount() > 0
+  const stackSwitchBlocked = () => penBusy() || edgePanRef.current !== null || textEditorRef.current !== null || codeEditorRef.current !== null || touchNav.touchCount() > 0
     || activeQuickRef.current !== null || activeMarqueeRef.current !== null || activeConnectorRef.current !== null || activeDragRef.current !== null || activeResizeRef.current !== null
     || activeRotateRef.current !== null || activeEndpointRef.current !== null || activeDividerRef.current !== null || activeLassoRef.current !== null || lassoDragRef.current !== null || mousePanRef.current !== null
   /**
@@ -916,6 +928,7 @@ function App() {
 
   const [pageOverviewOpen, setPageOverviewOpen] = useState(false)
   const [backupDialog, setBackupDialog] = useState<BackupDialogMode | null>(null)
+  const [versionsOpen, setVersionsOpen] = useState(false) // #405
   const [backupFolder, setBackupFolder] = useState<{ id: string; name: string } | null>(null) // #349: a one-folder backup
   const libraryFolderRef = useRef<string | null>(null)
   const [storageFolderId, setStorageFolderId] = useState<string | null>(null)
@@ -2702,6 +2715,15 @@ function App() {
     bumpSelectionColor((n) => n + 1)
   }
   const alignSelection = (op: AlignOp) => arrangeSelection(alignMoves(strokesRef.current, currentSelectionKeys(), op))
+  /** Center on page: the selection (one rigid set) moves so its bounding-box centre is the centre of this page's sheet; locked items stay. One undo step. */
+  const centerSelectionOnPage = (op: CenterOp): boolean => {
+    const sheet = sheetBoundsRef.current
+    const moves = centerOnPageMoves(strokesRef.current, currentSelectionKeys(), sheet, op, workspaceBoundsRef.current)
+    if (moves.length === 0) { showToast(canCenterOnPage(strokesRef.current, currentSelectionKeys()) ? 'Already centred' : 'Select an unlocked item to centre'); return false }
+    arrangeSelection(moves)
+    scheduleAutosave()
+    return true
+  }
   const distributeSelection = (op: DistributeOp) => arrangeSelection(distributeMoves(strokesRef.current, currentSelectionKeys(), op))
   /** Turns the hand-drawn style on or off for the whole diagram. Turning it on gives every shape that lacks one a stored seed, in the same undo step. */
   const toggleSketchy = () => {
@@ -3772,7 +3794,7 @@ function App() {
     springFrameRef.current = requestAnimationFrame(step)
   }
 
-  const applyViewport = (viewport: Viewport, gesture = false) => {
+  const applyViewport = (viewport: Viewport, gesture = false, skipRender = false) => {
     pinnedStackPageRef.current = null
     setInlineRename(null) // the rename field sits at a screen position: a moved view would leave it over the wrong label
     if (textEditorRef.current) commitTextEditor()
@@ -3800,6 +3822,7 @@ function App() {
       scheduleRender()
       return
     }
+    if (skipRender) { activateByView(); return } // edge auto-pan: the caller redraws once after its own move
     if (!activateByView()) renderAll()
   }
 
@@ -4933,10 +4956,67 @@ function App() {
     scheduleRender()
   }
 
+  /** An edit drag owned by this pointer: move, resize of an existing item, connector handle, marquee. Never ink, erase, lasso or a shape being drawn. */
+  const editDragActive = (pointerId: number): boolean => {
+    if (activeStrokeRef.current) return false
+    const resize = activeResizeRef.current
+    return activeDragRef.current?.pointerId === pointerId
+      || lassoDragRef.current?.pointerId === pointerId
+      || activeMarqueeRef.current?.pointerId === pointerId
+      || (resize?.pointerId === pointerId && !resize.created)
+      || activeEndpointRef.current?.pointerId === pointerId
+  }
+  /** True once the gesture owned by this pointer has really begun moving (a press alone, or one jitter step, must not pan). */
+  const editDragStarted = (pointerId: number): boolean => {
+    const resize = activeResizeRef.current
+    const marquee = activeMarqueeRef.current
+    return (activeDragRef.current?.pointerId === pointerId && activeDragRef.current.moved)
+      || (lassoDragRef.current?.pointerId === pointerId && lassoDragRef.current.moved)
+      || (resize?.pointerId === pointerId && !resize.created && resize.moved)
+      || (activeEndpointRef.current?.pointerId === pointerId && activeEndpointRef.current.dragged)
+      || (marquee?.pointerId === pointerId && edgePanArmedByDistance(marquee.start.x, marquee.start.y, marquee.current.x, marquee.current.y, viewportRef.current.scale))
+  }
+  const edgePanTick = () => {
+    const pan = edgePanRef.current
+    if (!pan) return
+    const canvas = canvasRef.current
+    if (!canvas || !editDragActive(pan.pointerId)) { edgePanRef.current = null; return }
+    const rect = canvas.getBoundingClientRect()
+    const step = edgePanStep(pan.state, pan.init.clientX ?? 0, pan.init.clientY ?? 0, rect, performance.now())
+    pan.state = step.state
+    // Scroll layout: the view may cross the whole stack but the dragged item stays on this page, so stop once this page's edge is on screen.
+    const limited = scrollLayoutOn() ? edgePanStopAtBounds(step.dx, step.dy, viewportRef.current, workspaceBoundsRef.current, rect) : { dx: step.dx, dy: step.dy }
+    if (limited.dx !== 0 || limited.dy !== 0) {
+      const before = viewportRef.current
+      // The same setter the wheel uses (clamps to the sheet / stack) but without its own redraw: the drag re-runs with the same screen point (a new canvas point), then one frame is scheduled.
+      applyViewportRef.current(panViewport(before, -limited.dx, -limited.dy), false, true)
+      const after = viewportRef.current
+      if (after.offsetX !== before.offsetX || after.offsetY !== before.offsetY) {
+        canvas.dispatchEvent(new PointerEvent('pointermove', { ...pan.init, bubbles: true, cancelable: true }))
+        scheduleRender()
+      }
+    }
+    if (edgePanRef.current !== pan) return // replaced meanwhile: the new pan owns its own loop
+    pan.rafId = requestAnimationFrame(edgePanTick)
+  }
+  /** Called for every move of a mouse / pen drag; starts the loop on the first edit-drag move. Not touch, and nothing runs while ink is being drawn. */
+  const trackEdgePan = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activeStrokeRef.current || !edgePanPointerAllowed(event.pointerType) || !editDragActive(event.pointerId)) return
+    const init: PointerEventInit = { pointerId: event.pointerId, pointerType: event.pointerType, isPrimary: event.isPrimary, clientX: event.clientX, clientY: event.clientY, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, altKey: event.altKey, metaKey: event.metaKey, buttons: event.buttons, button: event.button, pressure: event.pressure }
+    const pan = edgePanRef.current
+    if (pan && pan.pointerId === event.pointerId) { pan.init = init; return }
+    if (!editDragStarted(event.pointerId)) return // armed by the drag, not by the press
+    if (pan?.rafId != null) cancelAnimationFrame(pan.rafId)
+    const next: NonNullable<typeof edgePanRef.current> = { pointerId: event.pointerId, init, state: { enteredAt: null } }
+    edgePanRef.current = next
+    next.rafId = requestAnimationFrame(edgePanTick)
+  }
+
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (PEN_BUTTON_DEBUG) showPenButtonState('move', event)
     if (event.pointerType === 'pen') touchNav.penSeen(performance.now())
     moveEraserCursor(event)
+    trackEdgePan(event)
     if (laserPointerRef.current === event.pointerId) {
       if (event.pointerType !== 'touch' || touchNav.touchCount() === 1) pushLaserPoints(event.nativeEvent.getCoalescedEvents?.().length ? event.nativeEvent.getCoalescedEvents() : [event])
       else laserPointerRef.current = null
@@ -5937,6 +6017,21 @@ function App() {
     return done
   }
 
+  /** #408 Copy page to a new diagram: a new diagram with only that page is saved in the same folder; the person stays here and can open it from the toast. */
+  const copyPageToDiagram = async (index: number) => {
+    const made = await copyPageToNewDiagram(index)
+    if (!made) return
+    showActionToast(`Copied to ${made.title}`, { label: 'Open', run: () => { void openStoredDiagram(made.id) } })
+  }
+
+  /** #407 Insert page list: one ordinary text item, a line per page ("1. Contents"), at the view centre in the default text style. One undo step (insertPasted saves history). */
+  const insertPageList = () => {
+    if (penBusy()) return
+    const names = pagesRef.current.map((slot) => slot.name ?? '')
+    const label = createTextObject(1, 0, 0, pageListText(names, names.length), color, textSize, createTextMeasure(textSize, textFontId), textFontId)
+    if (insertTemplateItems([label], null, false)) showToast('Page list inserted')
+  }
+
   // Ctrl+Arrow with one plain or HLD shape selected: a new empty shape of the same kind in that direction, joined by an arrow. One undo step.
   const quickCreateShape = (direction: FlowDirection): boolean => {
     const keys = selectionKeysWithBox()
@@ -6251,6 +6346,9 @@ function App() {
       case 'swapPositions': swapPositionsSelection(); break
       case 'insertBox': insertBoxIntoSelectedConnector(); break
       case 'flipHorizontal': flipSelection('horizontal'); break
+      case 'centerPage': centerSelectionOnPage('both'); break
+      case 'centerPageHorizontal': centerSelectionOnPage('horizontal'); break
+      case 'centerPageVertical': centerSelectionOnPage('vertical'); break
       case 'flipVertical': flipSelection('vertical'); break
       case 'numberSteps': numberFlowSteps(); break
       case 'clearSteps': clearFlowSteps(); break
@@ -6480,6 +6578,8 @@ function App() {
     { id: 'view:presentPages', label: 'Present pages (slides: arrow keys or buttons step pages, each page fitted)', group: 'View', keywords: 'present slides slideshow talk pages fullscreen hide toolbars next previous', run: presentPages },
     { id: 'page:overview', label: 'Page overview', group: 'Pages', keywords: 'pages thumbnails grid reorder move jump', run: () => setPageOverviewOpen(true) },
     { id: 'page:insertBefore', label: 'Insert page before this one', group: 'Pages', keywords: 'add new blank page front cover earlier', run: insertPageBefore },
+    { id: 'page:list', label: 'Insert page list', group: 'Pages', keywords: 'contents table of contents index pages names text', run: insertPageList },
+    { id: 'page:copyToDiagram', label: 'Copy page to a new diagram', group: 'Pages', keywords: 'copy page export separate new diagram notebook split reuse', run: () => { void copyPageToDiagram(pageIndexRef.current) } },
     { id: 'page:duplicate', label: 'Duplicate page', group: 'Pages', keywords: 'copy page clone', run: duplicatePage },
     ...(currentSelectionKeys().size > 0 ? movePaletteEntries(pagesRef.current.map((slot) => slot.name ?? ''), pageIndexRef.current, canAddPage(pagesRef.current.length)).map((row) => ({ id: row.id, label: row.label, group: 'Pages', keywords: 'move selection send items to page', run: () => { moveSelectionToPageNow(row.target) } })) : []),
     ...goToPageRows(pagesRef.current.map((slot) => slot.name ?? '')).map((row) => ({ id: row.id, label: row.label, group: 'Pages', keywords: row.keywords, run: () => goToPage(row.index) })),
@@ -6497,6 +6597,11 @@ function App() {
     ...(canFlipSelection(strokesRef.current, flipKeysWithLabels()) ? [
       { id: 'arrange:flip-horizontal', label: 'Flip horizontal', group: 'Arrange', keywords: 'mirror reflect left right selection', run: () => { flipSelection('horizontal') } },
       { id: 'arrange:flip-vertical', label: 'Flip vertical', group: 'Arrange', keywords: 'mirror reflect up down selection', run: () => { flipSelection('vertical') } },
+    ] : []),
+    ...(canCenterOnPage(strokesRef.current, currentSelectionKeys()) ? [
+      { id: 'arrange:center-page', label: 'Center on page', group: 'Arrange', keywords: 'centre middle page sheet align selection both', run: () => { centerSelectionOnPage('both') } },
+      { id: 'arrange:center-page-horizontal', label: 'Center on page horizontally', group: 'Arrange', keywords: 'centre middle page sheet align selection left right', run: () => { centerSelectionOnPage('horizontal') } },
+      { id: 'arrange:center-page-vertical', label: 'Center on page vertically', group: 'Arrange', keywords: 'centre middle page sheet align selection up down', run: () => { centerSelectionOnPage('vertical') } },
     ] : []),
     ...(canSameSize(strokesRef.current, currentSelectionKeys()) ? [
       { id: 'arrange:same-width', label: 'Same width', group: 'Arrange', keywords: 'size equal resize boxes match', run: () => { sameSizeSelection('width') } },
@@ -6536,6 +6641,7 @@ function App() {
     { id: 'export:outline-download', label: 'Download outline (.md)', group: 'Export', keywords: 'markdown text summary file', run: downloadOutline },
     { id: 'library:new', label: 'New diagram…', group: 'Diagrams', keywords: 'new create blank start fresh diagram page board chooser', run: () => { if (!libraryOpen) toggleLibrary() } },
     { id: 'library:open', label: 'Open library', group: 'Diagrams', keywords: 'library folders diagrams files browse home recent', run: () => { if (!libraryOpen) toggleLibrary() } },
+    { id: 'storage:versions', label: 'Versions…', group: 'Diagram', keywords: 'history versions earlier older restore recover copy', run: () => setVersionsOpen(true) },
     { id: 'storage:backup', label: 'Back up library', group: 'Export', keywords: 'backup save everything folders diagrams zip download safety copy', run: () => { if (!backupApi.isBusy()) { setBackupFolder(null); setBackupDialog('backup-download') } } },
     { id: 'storage:restore', label: 'Restore from backup', group: 'Export', keywords: 'restore backup import library rebuild recover inkpadbackup', run: () => { if (!backupApi.isBusy()) setBackupDialog('restore-file') } },
     { id: 'export:notebooklm', label: 'Export for NotebookLM', group: 'Export', keywords: 'notebook lm google', run: () => void exportToNotebookLm() },
@@ -6694,7 +6800,7 @@ function App() {
     goToFindMatch(matches[next])
   }
   // A panel, dialog or text editor is open: shortcuts and Desktop paste leave the canvas alone.
-  const overlayOpen = (): boolean => paletteOpenRef.current || shortcutHelpOpen || templateChooserOpen || logoDialogOpen || mermaidOpen || pageOverviewOpen || filePanelOpen || storagePanelOpen || libraryOpen || performanceDiagnosticsOpen || backupDialog !== null || Boolean(textEditor) || textEditorRef.current !== null || Boolean(classBoxEditor)
+  const overlayOpen = (): boolean => paletteOpenRef.current || shortcutHelpOpen || templateChooserOpen || logoDialogOpen || mermaidOpen || pageOverviewOpen || filePanelOpen || storagePanelOpen || libraryOpen || performanceDiagnosticsOpen || backupDialog !== null || Boolean(textEditor) || textEditorRef.current !== null || Boolean(classBoxEditor) || versionsOpen
   const editingBlocksCanvas = (): boolean => overlayOpen() || Boolean(codeEditor && liveCodeEditor())
   const canvasGestureActive = (): boolean => activePointerRef.current !== null || activeConnectorRef.current !== null || activeDragRef.current !== null || activeResizeRef.current !== null || activeRotateRef.current !== null || activeEndpointRef.current !== null || activeDividerRef.current !== null || activeLassoRef.current !== null || lassoDragRef.current !== null || textTapRef.current !== null || classTapRef.current !== null || activeObjectEraserRef.current !== null || minimapDragPointerRef.current !== null || umlToolboxDragRef.current !== null || mousePanRef.current !== null || activeQuickRef.current !== null
   // Shared by the keyboard commands and the Desktop paste event: an overlay or editor, an open context menu, any canvas gesture or marquee, or fingers down.
@@ -6988,6 +7094,7 @@ function App() {
             canSwap: canSwapPositions(strokesRef.current, currentSelectionKeys()),
             canInsertBox: canInsertBoxNow(),
             canFlip: canFlipSelection(strokesRef.current, flipKeysWithLabels()),
+            canCenterPage: canCenterOnPage(strokesRef.current, currentSelectionKeys()),
             canSelectConnected: canSelectConnected(strokesRef.current, currentSelectionKeys()),
             lineShape: selectedConnectorId !== null ? selectedConnectorRouting : null,
             arrowEnds: arrowEndsChoice(strokesRef.current, selectedKeysRef.current),
@@ -7123,7 +7230,7 @@ function App() {
           )}
         </aside>
         <aside className={`viewport-navigator${navigatorMinimized ? ' minimized' : ''}`} aria-label="Canvas navigation">
-          <PageControls index={pageIndex} count={pageCount} canAdd={canAddPage(pageCount) && hasInk} addHint={!canAddPage(pageCount) ? 'Page limit reached' : hasInk ? 'Add page after this one' : 'Write something on this page first'} onPrevious={() => goToPage(pageIndex - 1)} onNext={() => goToPage(pageIndex + 1)} onAdd={addPage} onInsertBefore={inputMode === 'desktop' ? insertPageBefore : undefined} onDuplicate={duplicatePage} canDuplicate={canAddPage(pageCount)} duplicateHint={canAddPage(pageCount) ? 'Duplicate page: copy this page right after it' : 'Page limit reached'} onDelete={deletePage} onOverview={() => setPageOverviewOpen(true)} name={pagesRef.current[pageIndex]?.name ?? ''} desktop={inputMode === 'desktop'} />
+          <PageControls index={pageIndex} count={pageCount} canAdd={canAddPage(pageCount) && hasInk} addHint={!canAddPage(pageCount) ? 'Page limit reached' : hasInk ? 'Add page after this one' : 'Write something on this page first'} onPrevious={() => goToPage(pageIndex - 1)} onNext={() => goToPage(pageIndex + 1)} onAdd={addPage} onInsertBefore={inputMode === 'desktop' ? insertPageBefore : undefined} onCopyToDiagram={inputMode === 'desktop' ? () => void copyPageToDiagram(pageIndex) : undefined} onDuplicate={duplicatePage} canDuplicate={canAddPage(pageCount)} duplicateHint={canAddPage(pageCount) ? 'Duplicate page: copy this page right after it' : 'Page limit reached'} onDelete={deletePage} onOverview={() => setPageOverviewOpen(true)} name={pagesRef.current[pageIndex]?.name ?? ''} desktop={inputMode === 'desktop'} />
           {navigatorMinimized ? (
             <button className="navigator-restore" type="button" aria-label="Show workspace map" title="Show workspace map" onClick={() => setNavigatorMinimized(false)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><rect x="7" y="8.5" width="6" height="5" rx="1"/></svg>
@@ -7208,6 +7315,7 @@ function App() {
           onGridSnap={updateGridSnap}
           onShortcutHelp={() => setShortcutHelpOpen(true)}
           onCommandPalette={openPalette}
+          onInsertPageList={insertPageList}
           oneFingerPan={navigationSettings.oneFingerPan}
           onOneFingerPan={(value) => updateNavigationSettings({ oneFingerPan: value })}
           tapUndo={tapUndo}
@@ -7223,6 +7331,7 @@ function App() {
           onOpenLibrary={toggleLibrary}
           storage={storage}
           onOpenStorage={() => setStoragePanelOpen(true)}
+          onOpenVersions={() => setVersionsOpen(true)}
           backupReminder={backupReminderNotice ? { text: backupReminderNotice.text, onBackUp: () => { if (!backupApi.isBusy()) { setBackupFolder(null); setBackupDialog('backup-download') } }, onLater: snoozeBackupNotice } : null}
           diagnostics={{ enabled: PERFORMANCE_DIAGNOSTICS_ENABLED, open: performanceDiagnosticsOpen, onToggle: () => setPerformanceDiagnosticsOpen((open) => !open), onFillTestInk: fillTestInk, onRemoveTestInk: removeTestInk }}
         />
@@ -7256,6 +7365,7 @@ function App() {
         logoColor={(() => { const choice = logoColorChoice(strokesRef.current, currentSelectionKeys()); return choice === null ? null : { brand: choice === 'brand', onChange: setSelectedLogoColor } })()}
         corners={(() => { const choice = cornersChoice(strokesRef.current, currentSelectionKeys()); return choice === null ? null : { rounded: choice === 'sharp', onChange: setSelectedCorners } })()}
         changeShape={(() => { const offered = changeShapeChoices(strokesRef.current, currentSelectionKeys()); return offered ? { choices: offered.choices, onChange: (id) => { changeShapeSelection(id) } } : null })()}
+        centerPage={canCenterOnPage(strokesRef.current, currentSelectionKeys()) ? { onCenter: (op) => { centerSelectionOnPage(op) } } : null}
         flip={canFlipSelection(strokesRef.current, flipKeysWithLabels()) ? { onFlip: (axis) => { flipSelection(axis) } } : null}
         sameSize={canSameSize(strokesRef.current, currentSelectionKeys()) ? { onSameSize: (mode) => { sameSizeSelection(mode) } } : null}
         boundaryTools={currentSelectionKeys().size > 0 ? { onFocus: () => { startFocus() }, onAddBoundary: () => { addBoundaryAroundSelection() }, onSelectConnected: canSelectConnected(strokesRef.current, currentSelectionKeys()) ? () => { selectConnectedItems(false) } : null } : null}
@@ -7317,7 +7427,7 @@ function App() {
           ? { type: selectedConnectorType, reversed: selectedConnectorReversed, routing: selectedConnectorRouting, hasLabel: selectedConnectorLabel, twoWay: selectedConnectorTwoWay, onTwoWay: setSelectedArrowEnds, onEditLabel: () => { if (selectedConnectorId !== null) editConnectorLabel(selectedConnectorId) }, canInsertBox: canInsertBoxNow(), onInsertBox: () => { insertBoxIntoSelectedConnector() }, onChange: changeSelectedConnectorType, onReverse: reverseSelectedConnector, onRouting: changeSelectedConnectorRouting, ...endLabelProps(selectedConnectorId) }
           : null}
       />
-      {pageOverviewOpen && <PageOverview count={pageCount} current={pageIndex} names={pagesRef.current.map((slot) => slot.name ?? '')} onRename={renamePage} onInsertBefore={() => { insertPageBefore(); setPageOverviewOpen(false) }} canInsertBefore={canAddPage(pageCount) && hasInk} insertBeforeHint={!canAddPage(pageCount) ? 'Page limit reached' : hasInk ? `Add a blank page in front of page ${pageIndex + 1}` : 'Write something on this page first'} loadThumbnail={renderPageThumbnail} onGo={(index) => { goToPage(index); setPageOverviewOpen(false) }} onMove={movePageTo} onClose={() => setPageOverviewOpen(false)} />}
+      {pageOverviewOpen && <PageOverview count={pageCount} current={pageIndex} names={pagesRef.current.map((slot) => slot.name ?? '')} onRename={renamePage} onInsertBefore={() => { insertPageBefore(); setPageOverviewOpen(false) }} canInsertBefore={canAddPage(pageCount) && hasInk} insertBeforeHint={!canAddPage(pageCount) ? 'Page limit reached' : hasInk ? `Add a blank page in front of page ${pageIndex + 1}` : 'Write something on this page first'} onCopyToDiagram={(index) => { setPageOverviewOpen(false); void copyPageToDiagram(index) }} loadThumbnail={renderPageThumbnail} onGo={(index) => { goToPage(index); setPageOverviewOpen(false) }} onMove={movePageTo} onClose={() => setPageOverviewOpen(false)} />}
       {deletedPageNumber !== null && <PageUndoBar pageNumber={deletedPageNumber} onUndo={undoDeletePage} />}
       {moveUndoBar !== null && deletedPageNumber === null && <MoveUndoBar message={moveUndoBar.message} onUndo={undoMoveToPage} />}
       {findOpen && <FindBar query={findQuery} onQueryChange={changeFindQuery} count={findCount(findQuery)} index={findIndex} onNext={() => stepFind(1)} onPrevious={() => stepFind(-1)} onClose={closeFind} focusTick={findFocusTick} desktop={inputMode === 'desktop'} replaceOpen={findReplaceOpen} onToggleReplace={() => setFindReplaceOpen((open) => !open)} replacement={findReplacement} onReplacementChange={changeFindReplacement} onReplace={replaceCurrentFind} onReplaceAll={replaceAllFind} />}
@@ -7406,6 +7516,7 @@ function App() {
         openFolder={folders.find((folder) => folder.id === storageFolderId) ?? null}
         onOpenBackup={(mode, folder) => { if (!backupApi.isBusy()) { setBackupFolder(folder ?? null); setBackupDialog(mode) } }}
       />}
+      {versionsOpen && <VersionsDialog api={versionsApi} docId={currentDocId} onClose={() => setVersionsOpen(false)} />}
       {backupDialog && <BackupDialog key={`${backupDialog}:${backupFolder?.id ?? ''}`} mode={backupDialog} api={backupApi} folder={backupFolder ?? undefined} onClose={() => { setBackupDialog(null); setBackupFolder(null) }} />}
       {libraryOpen && <HomeScreen
         loadForSearch={loadForSearch}
@@ -7465,7 +7576,7 @@ function App() {
         onCopyExcalidraw={inputMode === 'desktop' ? copyExcalidraw : undefined}
         onExportSvg={() => void exportSvgFile().then((error) => { if (inputMode === 'desktop') showToast(exportToastText('SVG', error)) })}
         onExportPng={(scale) => void exportPngFile(scale, undefined, inputMode === 'desktop').then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PNG', error)) })}
-        onExportPagesPdf={() => void exportPagesPdf().then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PDF', error)) })}
+        onExportPagesPdf={() => { const only = exportPagesIndices(); if (only === null) return; void exportPagesPdf(only).then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PDF', error)) }) }}
         transparent={transparentExport}
         onTransparentChange={setTransparentExport}
         onExportNotebookLm={() => void exportToNotebookLm()}
@@ -7474,8 +7585,11 @@ function App() {
         pdfPageNumbers={pdfPageNumbers}
         onPdfPageNumbersChange={setPdfPageNumbers}
         pageCount={pageCount}
-        onExportAllPagesPng={(scale) => void exportAllPagesPng(scale).then((result) => { if (inputMode === 'desktop') showToast(tallPngToastText(result.error, result.scaled)) })}
-        onExportPagesPng={(scale) => void exportPagesPng(scale).then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PNG', error)) })}
+        pagesText={exportPagesText}
+        onPagesTextChange={setExportPagesText}
+        pagesRange={exportPagesRange}
+        onExportAllPagesPng={(scale) => { const only = exportPagesIndices(); if (only === null) return; void exportAllPagesPng(scale, only).then((result) => { if (inputMode === 'desktop') showToast(tallPngToastText(result.error, result.scaled)) }) }}
+        onExportPagesPng={(scale) => { const only = exportPagesIndices(); if (only === null) return; void exportPagesPng(scale, only).then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PNG', error)) }) }}
         desktop={inputMode === 'desktop'}
       />}
       {PERFORMANCE_DIAGNOSTICS_ENABLED && performanceDiagnosticsOpen && <section id="inkpad-performance-panel" className="performance-panel" aria-label="Development performance diagnostics">

@@ -1,8 +1,10 @@
 import { labelsInside, isFlowBox } from './diagramFlow'
-import { canvasItemKey, getCanvasSelectionBounds, translateSelectedItems, type CanvasItem, type RectangleBounds } from './canvasModel'
+import { canvasItemKey, getCanvasSelectionBounds, isItemLocked, translateSelectedItems, type CanvasItem, type RectangleBounds } from './canvasModel'
+import { clampTranslationToBounds, type ViewBounds } from './viewport'
 
 export type AlignOp = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'
 export type DistributeOp = 'horizontal' | 'vertical'
+export type CenterOp = 'horizontal' | 'vertical' | 'both'
 export type ItemMove = { key: string; dx: number; dy: number }
 
 /**
@@ -97,4 +99,38 @@ export function applyMoves(items: CanvasItem[], moves: readonly ItemMove[]): Can
   let result = items
   for (const move of moves) result = translateSelectedItems(result, new Set([move.key]), move.dx, move.dy)
   return result
+}
+
+/** The selected items Center on page moves: the arrangeable ones minus locked items. */
+function centerableItems(items: readonly CanvasItem[], keys: ReadonlySet<string>) {
+  const byKey = new Map(items.map((item) => [canvasItemKey(item), item] as const))
+  return arrangeableItems(items, keys).filter(({ key }) => {
+    const item = byKey.get(key)
+    return !item || !isItemLocked(item)
+  })
+}
+
+export const canCenterOnPage = (items: readonly CanvasItem[], keys: ReadonlySet<string>) => centerableItems(items, keys).length >= 1
+
+/**
+ * Moves the selection as one rigid set so the centre of its bounding box is the centre of the page's sheet (0,0 .. width,height).
+ * Locked items stay; labels inside moved boxes and attached connectors follow (applyMoves). With `workspace` the shared shift is clamped
+ * to it like any other move. Empty when already centred.
+ */
+export function centerOnPageMoves(items: readonly CanvasItem[], keys: ReadonlySet<string>, sheet: { width: number; height: number }, op: CenterOp, workspace?: ViewBounds): ItemMove[] {
+  const list = centerableItems(items, keys)
+  if (list.length === 0) return []
+  const left = Math.min(...list.map((e) => e.bounds.x))
+  const right = Math.max(...list.map((e) => e.bounds.x + e.bounds.width))
+  const top = Math.min(...list.map((e) => e.bounds.y))
+  const bottom = Math.max(...list.map((e) => e.bounds.y + e.bounds.height))
+  let dx = op === 'vertical' ? 0 : sheet.width / 2 - (left + right) / 2
+  let dy = op === 'horizontal' ? 0 : sheet.height / 2 - (top + bottom) / 2
+  if (workspace) {
+    const clamped = clampTranslationToBounds({ x: left, y: top, width: right - left, height: bottom - top }, dx, dy, workspace)
+    dx = clamped.dx
+    dy = clamped.dy
+  }
+  if (dx === 0 && dy === 0) return []
+  return withCarried(items, list.map(({ key }) => ({ key, dx, dy })))
 }

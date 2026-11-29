@@ -33,7 +33,7 @@ test('progress text counts pages', () => {
 test('PNG (each page) is wired: dialog tile, export that yields between pages, honours scale and transparent', () => {
   assert.match(filePanel, /PNG \(each page\)/)
   assert.match(filePanel, /onExportPagesPng\(pngScale\)/)
-  assert.match(docs, /exportPagesPng = async \(scale: 1 \| 2\)/)
+  assert.match(docs, /exportPagesPng = async \(scale: 1 \| 2/)
   assert.match(docs, /getImageExport\(index, \{ transparent/)
   assert.match(docs, /setTimeout\(resolve, 0\)/)
   assert.match(docs, /writeZip\(pagePngZipEntries/)
