@@ -186,7 +186,7 @@ test('the page you left is remembered per diagram, page 1 is the default, and ba
 test('opening a diagram goes to the remembered page, and the page is written when it changes', async () => {
   const { readFile } = await import('node:fs/promises')
   const hook = await readFile(new URL('../src/app/useDocuments.ts', import.meta.url), 'utf8')
-  assert.match(hook, /hostRef\.current\.loadDocument\(loaded, id \? readLastPage\(id\) : 0\)/)
+  assert.match(hook, /hostRef\.current\.loadDocument\(loaded, id \? readLastPage\(id\) : 0, atPageTop\)/)
   assert.match(appSource, /const openIndex = clampPageIndex\(startPage, pagesRef\.current\.length\)/)
   assert.match(appSource, /if \(currentDocId\) writeLastPage\(currentDocId, pageIndex\)/)
 })

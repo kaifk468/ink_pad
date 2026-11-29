@@ -47,7 +47,7 @@ test('wiring: menu row in both menus, dot, existing backup action, recompute aft
   const sheet = await read('app/DesktopMenuSheet.tsx')
   assert.match(sheet, /<BackupReminderRow reminder=\{props\.backupReminder\}/)
   const docs = await read('app/useDocuments.ts')
-  assert.match(docs, /diagramCount: library\.length/)
+  assert.match(docs, /diagramCount: Math\.max\(library\.length, currentDocId \|\| hasAnyItems\(\) \? 1 : 0\)/)
   assert.match(docs, /backupTick >= 0/)
   const app = await read('App.tsx')
   assert.match(app, /backupReminder=\{backupReminderNotice \? \{ text: backupReminderNotice\.text, onBackUp: \(\) => \{ if \(!backupApi\.isBusy\(\)\) \{ setBackupFolder\(null\); setBackupDialog\('backup-download'\)/)

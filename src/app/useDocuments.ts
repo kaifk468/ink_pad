@@ -59,7 +59,7 @@ export type DocumentHost = {
   /** True while a pen/touch stroke or gesture is in progress; autosave waits for it to end. */
   isInputActive: () => boolean
   /** Replace the sheet contents and page settings, reset undo history, id counters and selection, and redraw. */
-  loadDocument: (document: InkPadDocument, startPage: number) => void
+  loadDocument: (document: InkPadDocument, startPage: number, atPageTop?: boolean) => void
 }
 
 const AUTOSAVE_DELAY_MS = 1200
@@ -431,11 +431,11 @@ export function useDocuments(host: DocumentHost) {
     }, AUTOSAVE_DELAY_MS)
   }
 
-  const applyDocument = (id: string | null, loaded: InkPadDocument) => {
+  const applyDocument = (id: string | null, loaded: InkPadDocument, atPageTop = false) => {
     clearAutosaveTimer()
     pendingFolderRef.current = null
     forceSaveRef.current = false
-    hostRef.current.loadDocument(loaded, id ? readLastPage(id) : 0)
+    hostRef.current.loadDocument(loaded, id ? readLastPage(id) : 0, atPageTop)
     docIdRef.current = id
     docMetaRef.current = { title: loaded.title, createdAt: loaded.createdAt }
     savedSignatureRef.current = id ? currentSignature() : null
@@ -480,7 +480,7 @@ export function useDocuments(host: DocumentHost) {
     await persistNow()
     await flushCopy()
     setFileNotice(null)
-    applyDocument(null, blankDocument(template, options, starter))
+    applyDocument(null, blankDocument(template, options, starter), starter !== undefined)
     void keeper.switchTo(null)
     writeCurrentId(null)
     void refreshLibrary()
@@ -1429,12 +1429,12 @@ export function useDocuments(host: DocumentHost) {
   const [backupTick, setBackupTick] = useState(0)
   const backupStore = (() => { try { return window.localStorage } catch { return null } })()
   const lastBackupLine = backupTick >= 0 ? lastBackupText(readLastBackup(backupStore, storage.kind)) : ''
-  // Round 15: the menu reminder (never starts a backup). Uses the library list already in memory; recomputed after a backup or "Later".
+  // Round 15: the menu reminder (never starts a backup). The library list is only loaded when the library opens, so the open diagram (saved, or with items on any page) counts as one; recomputed after a backup or "Later".
   const [snoozeTick, setSnoozeTick] = useState(0)
   const backupReminderNotice = useMemo(
-    () => backupReminder({ lastBackupAt: readLastBackup(backupStore, storage.kind), now: new Date(), diagramCount: library.length, snoozedUntil: readBackupSnooze(backupStore, storage.kind) }),
+    () => backupReminder({ lastBackupAt: readLastBackup(backupStore, storage.kind), now: new Date(), diagramCount: Math.max(library.length, currentDocId || hasAnyItems() ? 1 : 0), snoozedUntil: readBackupSnooze(backupStore, storage.kind) }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [snoozeTick, backupTick, storage.kind, library.length],
+    [snoozeTick, backupTick, storage.kind, library.length, currentDocId, saveStatus],
   )
   const snoozeBackupNotice = () => { snoozeBackupReminder(backupStore, storage.kind); setSnoozeTick((tick) => tick + 1) }
   const backupJobLockRef = useRef(false)

@@ -598,7 +598,7 @@ function App() {
     getSheetSize: () => ({ width: sheetWidthRef.current, height: sheetHeightRef.current, baseHeight: sheetBaseHeightRef.current, frameWidth: sheetFrameWidthRef.current }),
     getInputMode: () => inputModeRef.current,
     isInputActive: () => activeStrokeRef.current !== null || activePointerRef.current !== null || liveCodeEditor(),
-    loadDocument: (loaded, startPage) => {
+    loadDocument: (loaded, startPage, atPageTop) => {
       resetInteractionState()
       setInlineRename(null)
       dismissDeletedPage()
@@ -646,7 +646,8 @@ function App() {
       defaultSheetHeightRef.current = pagesRef.current.reduce((height, slot) => Math.max(height, sheetHeightForItems(slot.items, normalizeSheetHeight(loaded.page.sheetHeight))), SHEET_MIN_HEIGHT)
       applyPageSheetSize(true)
       renderAll()
-      openAtDefaultView()
+      if (atPageTop) openAtPageTop()
+      else openAtDefaultView()
     },
   })
   /** Drops everything in progress on the canvas (strokes, drags, selection, text editing) before another diagram or page is shown. */
@@ -4172,6 +4173,15 @@ function App() {
     applyViewport(getInitialViewport(rect.width, rect.height, sheetHeightRef.current, sheetWidthRef.current, isFixedPageSize(pageSpecRef.current.size)))
   }
 
+  /** A new notebook starter: fit the page width with the top of page 1 in view, so its heading is on screen (a plain new diagram keeps the centred view). */
+  const openAtPageTop = () => {
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!rect || rect.width <= 0 || rect.height <= 0) return
+    const fitted = fitWidthViewport({ scale: 1, offsetX: 0, offsetY: 0 }, rect.width, sheetBoundsRef.current, DESK_MARGIN_PX)
+    fitWidthFloorRef.current = fitted.scale
+    applyViewport(fitted)
+  }
+
   const fitDrawingView = () => {
     if (navigationSettingsRef.current.zoomLocked) return
     const canvas = canvasRef.current
@@ -7440,6 +7450,7 @@ function App() {
         saveStatus={saveStatus}
         notice={fileNotice}
         canExport={hasInk}
+        canExportPages={hasInk || pagesRef.current.some((slot, index) => index !== pageIndex && slot.items.length > 0)}
         canOutline={hasInk || pagesRef.current.some((slot, index) => index !== pageIndex && slot.items.some((item) => !(item.kind === 'stroke' && item.erase)))}
         storage={storage}
         onClose={() => setFilePanelOpen(false)}

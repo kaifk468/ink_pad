@@ -44,6 +44,8 @@ type FilePanelProps = {
   onExportNotebookLm: () => void
   exportBusy: boolean
   canExport: boolean
+  /** Any page has content: the multi-page exports render every page, so a blank current page does not disable them. */
+  canExportPages: boolean
   /** Any page of the diagram has something to list (the outline covers every page, so it does not depend on the current page being empty). */
   canOutline: boolean
   storage: StorageInfo
@@ -138,19 +140,19 @@ export function FilePanel(props: FilePanelProps) {
                 <span className="export-tile-caption">Sharp at any size</span>
                 <span className="export-tile-file">{exportFileName(props.title, 'svg')}</span>
               </button>
-              <button type="button" className="export-tile" disabled={!props.canExport} onClick={props.onExportPagesPdf}>
+              <button type="button" className="export-tile" disabled={!props.canExportPages} onClick={props.onExportPagesPdf}>
                 <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3.5h8l4 4v13H6z" /><path d="M14 3.5v4h4" /><path d="M9 13h6M9 16.5h6" /></svg>
                 <span className="export-tile-label">PDF (pages)</span>
                 <span className="export-tile-caption">One PDF page per page</span>
                 <span className="export-tile-file">{exportFileName(props.title, 'pdf')}</span>
               </button>
-              <button type="button" className="export-tile" disabled={!props.canExport || props.pagesPngBusy} onClick={() => props.onExportPagesPng(pngScale)}>
+              <button type="button" className="export-tile" disabled={!props.canExportPages || props.pagesPngBusy} onClick={() => props.onExportPagesPng(pngScale)}>
                 <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3.5" y="7.5" width="13" height="12" rx="2.5" /><path d="M7.5 4.5h11a2 2 0 0 1 2 2v9" /><circle cx="8" cy="12" r="1.3" /></svg>
                 <span className="export-tile-label">PNG (each page)</span>
                 <span className="export-tile-caption">{props.pagesPngBusy ? 'Rendering pages…' : 'One zip, one picture per page'}</span>
                 <span className="export-tile-file">{pagesZipFileName(props.title)}</span>
               </button>
-              {props.pageCount >= 2 && <button type="button" className="export-tile" disabled={!props.canExport || props.pagesPngBusy} onClick={() => props.onExportAllPagesPng(pngScale)}>
+              {props.pageCount >= 2 && <button type="button" className="export-tile" disabled={!props.canExportPages || props.pagesPngBusy} onClick={() => props.onExportAllPagesPng(pngScale)}>
                 <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="8" rx="2" /><rect x="6" y="13.5" width="12" height="8" rx="2" /></svg>
                 <span className="export-tile-label">PNG (all pages, one image)</span>
                 <span className="export-tile-caption">{props.pagesPngBusy ? 'Rendering pages…' : 'Pages stacked top to bottom; very large ones are scaled to fit'}</span>
@@ -254,9 +256,9 @@ export function FilePanel(props: FilePanelProps) {
           <button type="button" disabled={!props.canExport} onClick={props.onExportSvg}>SVG</button>
           <button type="button" disabled={!props.canExport} onClick={() => props.onExportPng(1)}>PNG</button>
           <button type="button" disabled={!props.canExport} onClick={() => props.onExportPng(2)}>PNG @2x</button>
-          <button type="button" disabled={!props.canExport} onClick={props.onExportPagesPdf}>PDF (pages)</button>
-          <button type="button" disabled={!props.canExport || props.pagesPngBusy} onClick={() => props.onExportPagesPng(1)}>{props.pagesPngBusy ? 'Rendering…' : 'PNG (each page)'}</button>
-          {props.pageCount >= 2 && <button type="button" disabled={!props.canExport || props.pagesPngBusy} onClick={() => props.onExportAllPagesPng(1)}>PNG (all pages, one image)</button>}
+          <button type="button" disabled={!props.canExportPages} onClick={props.onExportPagesPdf}>PDF (pages)</button>
+          <button type="button" disabled={!props.canExportPages || props.pagesPngBusy} onClick={() => props.onExportPagesPng(1)}>{props.pagesPngBusy ? 'Rendering…' : 'PNG (each page)'}</button>
+          {props.pageCount >= 2 && <button type="button" disabled={!props.canExportPages || props.pagesPngBusy} onClick={() => props.onExportAllPagesPng(1)}>PNG (all pages, one image)</button>}
         </div>
         <label className="file-panel-check"><input type="checkbox" checked={props.pdfPageNumbers} onChange={(event) => props.onPdfPageNumbersChange(event.target.checked)} /> Page numbers in PDF (pages)</label>
         <label className="file-panel-check"><input type="checkbox" checked={props.transparent} onChange={(event) => props.onTransparentChange(event.target.checked)} /> Transparent background</label>
