@@ -58,6 +58,14 @@ export function tallPngLayout(sheet: { width: number; height: number }, pageCoun
   return { ratio, scaled, width: pageWidth, height: tops[count - 1] + pageHeight, pageWidth, pageHeight, tops }
 }
 
+/** Width of the thin edge drawn around each stacked page, in pixels at scale 1 (scaled with the picture). */
+export const TALL_PNG_EDGE_WIDTH = 2
+
+/** The edge line's width in pixels for a layout ratio (at least 1 pixel). */
+export function tallPngEdgeWidth(ratio: number): number {
+  return Math.max(1, Math.round(TALL_PNG_EDGE_WIDTH * ratio))
+}
+
 /** Progress text while the pages are drawn into the picture. */
 export function tallPngProgressText(done: number, total: number): string {
   return `Drawing page ${Math.min(done + 1, total)} of ${total}…`

@@ -51,13 +51,19 @@ test('tall layout stacks only the chosen pages, in order', () => {
   assert.equal(subset.height, 800 * 2 + 100)
 })
 
+test('page edge width scales with the picture and is at least one pixel', () => {
+  assert.equal(tall.tallPngEdgeWidth(1), 2)
+  assert.equal(tall.tallPngEdgeWidth(2), 4)
+  assert.equal(tall.tallPngEdgeWidth(0.1), 1)
+})
+
 test('file names and footer counters keep the original page numbers', () => {
   const names = png.pagePngZipEntries([{ pageIndex: 1, png: new Uint8Array([1]) }, { pageIndex: 6, png: new Uint8Array([2]) }]).map((e) => e.name)
   assert.deepEqual(names, ['page-2.png', 'page-7.png'])
   assert.equal(pdf.pdfFooterCounter(2, 12), '3 / 12')
 })
 
-test('wiring: Pages field, chosen indices in the three exports, tall PNG by slot', () => {
+test('wiring: Pages field, chosen indices in the three exports, edges in the tall PNG', () => {
   assert.match(panel, /<PagesField[^>]*range=\{props\.pagesRange\}/)
   assert.match(panel, /props\.pageCount >= 2 && <PagesField/)
   assert.equal((panel.match(/!props\.pagesRange\.ok/g) ?? []).length, 6)
@@ -68,4 +74,5 @@ test('wiring: Pages field, chosen indices in the three exports, tall PNG by slot
   assert.match(docs, /exportPagesPdf = async \(only\?: readonly number\[\]\)/)
   assert.match(docs, /pdfFooterMarkup\(sheet, index, pageCount,/)
   assert.match(docs, /layout\.tops\[slot\]/)
+  assert.match(docs, /if \(!transparent\) \{[\s\S]*sheetBorderColor\(palette\.theme\)[\s\S]*strokeRect/)
 })

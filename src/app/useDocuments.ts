@@ -19,8 +19,9 @@ import { effectiveCanvasType } from '../canvasTypes'
 import { EXPORT_JPEG_QUALITY, renderDiagramPdf } from '../notebookExport'
 import { buildPdf, type PdfPageImage } from '../pdfExport'
 import { pdfFooterInk, pdfFooterMarkup, pdfPageSize, pdfPixelRatio, pdfPixelSize, withPdfFooter } from '../pagePdf'
-import { TALL_PNG_SCALED_TEXT, tallPngFileName, tallPngGap, tallPngLayout, tallPngProgressText } from '../pagesTallPng'
+import { TALL_PNG_SCALED_TEXT, tallPngFileName, tallPngGap, tallPngEdgeWidth, tallPngLayout, tallPngProgressText } from '../pagesTallPng'
 import { boardPalette } from '../boardStyle'
+import { sheetBorderColor } from '../boardColors'
 import { ensureTechLogosFor } from '../techLogos'
 import { copyAllBetweenBackends, createBrowserBackend, type StorageBackend } from '../storageBackend'
 import { notebookStarterDocument, type NotebookStarterId } from '../notebookStarters'
@@ -1117,12 +1118,19 @@ export function useDocuments(host: DocumentHost) {
           const ctx = canvas.getContext('2d')
           if (!ctx) throw new Error('Canvas is not available.')
           if (gapFill) { ctx.fillStyle = gapFill; ctx.fillRect(0, 0, layout.width, layout.height) } // the gaps between pages follow the board
+          const edgeWidth = tallPngEdgeWidth(layout.ratio)
           for (const [slot, index] of chosen.entries()) {
             setFileNotice(tallPngProgressText(slot, pageCount))
             await new Promise<void>((resolve) => window.setTimeout(resolve, 0)) // let pen input and the UI breathe between pages
             const exported = getImageExport(index, { fullSheet: true, transparent, items: snapshot[index], ...(fontCss ? { fontCss } : {}) })
             if (!exported) continue
             await drawSvgOnto(ctx, exported.svg, 0, layout.tops[slot], layout.pageWidth, layout.pageHeight)
+          }
+          if (!transparent) {
+            // #409: a thin edge around each page (the sheet border colour of the board), drawn inside the page rectangle after the pages so it stays visible.
+            ctx.strokeStyle = sheetBorderColor(palette.theme)
+            ctx.lineWidth = edgeWidth
+            for (const top of layout.tops) ctx.strokeRect(edgeWidth / 2, top + edgeWidth / 2, layout.pageWidth - edgeWidth, layout.pageHeight - edgeWidth)
           }
           const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => (result ? resolve(result) : reject(new Error('PNG encoding failed.'))), 'image/png'))
           return { blob, layout }
