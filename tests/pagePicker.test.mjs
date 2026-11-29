@@ -179,3 +179,16 @@ test('styles: 44px touch targets on the tablet, 36px desktop rows, nothing but t
   assert.match(css, /\.fold-chevron \{[^}]*transition: transform 120ms/)
   assert.match(css, /prefers-reduced-motion: reduce\) \{ \.fold-chevron \{ transition: none; \} \}/)
 })
+
+test('UI round 11: desktop page tiles show paper sizes, ratios and words; touch keeps pixel sizes', () => {
+  const tiles = Object.fromEntries(pp.pageTiles({}).map((t) => [t.id, t]))
+  assert.equal(tiles.a4.hint, '210 × 297 mm')
+  assert.equal(tiles.letter.hint, '8.5 × 11 in')
+  assert.equal(tiles.slide.hint, '16:9')
+  assert.equal(tiles.current.hint, 'Grows')
+  assert.equal(tiles.custom.hint, tiles.custom.sub)
+  const land = pp.pageTiles({ size: 'a4', orient: 'landscape' }).find((t) => t.id === 'a4')
+  assert.equal(land.hint, '297 × 210 mm')
+  assert.match(land.caption, /× /) // tooltip keeps the pixel size
+  assert.match(picker, /props\.touch \? tile\.sub : tile\.hint/)
+})

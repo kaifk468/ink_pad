@@ -159,7 +159,7 @@ export function FilePanel(props: FilePanelProps) {
                 <span className="export-tile-file">{tallPngFileName(props.title)}</span>
               </button>}
             </div>
-            <p className="file-panel-hint">Images are cropped to your drawing. PDF (pages) keeps each whole page at its paper shape.</p>
+            <p className="file-panel-hint">{props.canExport ? 'Images are cropped to your drawing. PDF (pages) keeps each whole page at its paper shape.' : 'Nothing on the board yet. Draw a shape or a line and these unlock.'}</p>
           </section>
 
           <section className="export-section" aria-labelledby="export-file-heading">

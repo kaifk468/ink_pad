@@ -16,7 +16,7 @@ export function DesktopStatusCluster({ status, text, onExport, onSave, exportOpe
         <span className="top-status-text" aria-hidden="true">{text}</span>
       </button>
       <span className="ip-visually-hidden" role="status" aria-live="polite">{text}</span>
-      {!hideExport && <button className={`top-export-button${exportOpen ? ' selected' : ''}`} type="button" aria-haspopup="dialog" aria-expanded={exportOpen} title="Export and import (PNG, SVG, .inkpad)" onClick={onExport}>
+      {!hideExport && <button className={`top-export-button${exportOpen ? ' selected' : ''}`} type="button" aria-haspopup="dialog" aria-expanded={exportOpen} title="Export and import (PNG, SVG, PDF, .inkpad)" onClick={onExport}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
         <span>Export</span>
       </button>}
