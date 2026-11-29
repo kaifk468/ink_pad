@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from 'react-dom'
 import { compactAfterErase } from './app/eraserCompaction'
 import { createEraserStroke, eraserCursorDiameter, getEraserSweepPoints } from './eraserInput'
+import { edgePanPointerAllowed, edgePanStep, type EdgePanState } from './edgePan'
 import { alignMoves, applyMoves, canAlign, canDistribute, distributeMoves, type AlignOp, type DistributeOp } from './arrange'
 import { CONNECTOR_SNAP_TOLERANCE, arrowEndsChoice, setSelectedArrowsTwoWay, restrokeItems, selectionStrokeWidth, selectionHasOutlineWidth, selectionDash, setLineDash, hasLineDash, selectionArrowheads, selectionHasArrowheads, setArrowheads, reorderItems, type LayerMove, type LineDash, type Arrowheads, CanvasSnapshotHistory, itemCenter, angleFromCenter, hitRotateHandle, isRotatable, itemAngle, nearestConnectorAngle, rotateHandle, setItemAngle, snapAngle, createShapeBox, recolorItems, selectionColor, type ShapeKind, allCanvasItemKeys, isItemLocked, setItemsLocked, canvasItemKey, appendedItemsForRendering, canvasItemsForRendering, cloneCanvasItems, createConnector, deleteCanvasItemsByKey, detachConnectorsFromRectangles, getCanvasSelectionBounds, rotatedItemBounds, getRectangleResizeHandles, getResizedRectangleBounds, hitTestRectangleResizeHandle, resizeRectangleItems, resizeSelectedItems, resizeTextItem, reverseConnectorDirection, snapConnectorEndpoint, type SnappedConnectorEndpoint, translateSelectedItems, updateConnectorRelationship, updateConnectorRouting, type ConnectorRouting } from './canvasModel'
 import { QUICK_CONNECT_DOUBLE_CLICK_MS, TABLET_QUICK_CONNECT_TAP_SLOP_PX, hitQuickConnect, quickConnectButtons, quickConnectFits, quickConnectHeadEnds, quickConnectHint, type QuickConnectDirection } from './quickConnect'
@@ -322,6 +323,8 @@ function App() {
   const activeStrokeBoxRef = useRef<number | null>(null)
   const activeDividerRef = useRef<{ pointerId: number; rectangleId: number; which: InkBoxDivider; originalItems: CanvasItem[]; moved: boolean } | null>(null)
   const activeResizeRef = useRef<{ pointerId: number; rectangleId: number | null; selectedKeys: Set<string> | null; handle: RectangleResizeHandle; start: Point; originalBounds: RectangleBounds; originalItems: CanvasItem[]; moved: boolean; created?: boolean; labelKeys?: string[] } | null>(null)
+  /** Edge auto-pan (mouse / pen edit drags only): the last pointer position of the drag and the rAF loop that pans the view while it rests at the canvas edge. */
+  const edgePanRef = useRef<{ pointerId: number; init: PointerEventInit; state: EdgePanState } | null>(null)
   /** A rotate-handle drag on the single selected label or plain shape. */
   const activeRotateRef = useRef<{ pointerId: number; key: string; originalItems: CanvasItem[]; moved: boolean } | null>(null)
   /** A drag or click on a handle of the single selected connector: `which` is an end, or the middle dot (a click toggles straight/elbow). `saved` = its one history step was recorded. `target` = box highlighted as the snap target. */
@@ -804,7 +807,7 @@ function App() {
     return next
   }
   /** True while a gesture owns the view or the page (drag, resize, marquee, lasso, connector, text editing, a finger down): the page must not change under it. */
-  const stackSwitchBlocked = () => penBusy() || textEditorRef.current !== null || codeEditorRef.current !== null || touchNav.touchCount() > 0
+  const stackSwitchBlocked = () => penBusy() || edgePanRef.current !== null || textEditorRef.current !== null || codeEditorRef.current !== null || touchNav.touchCount() > 0
     || activeQuickRef.current !== null || activeMarqueeRef.current !== null || activeConnectorRef.current !== null || activeDragRef.current !== null || activeResizeRef.current !== null
     || activeRotateRef.current !== null || activeEndpointRef.current !== null || activeDividerRef.current !== null || activeLassoRef.current !== null || lassoDragRef.current !== null || mousePanRef.current !== null
   /**
@@ -4941,9 +4944,47 @@ function App() {
     scheduleRender()
   }
 
+  /** An edit drag owned by this pointer: move, resize of an existing item, connector handle, marquee. Never ink, erase, lasso or a shape being drawn. */
+  const editDragActive = (pointerId: number): boolean => {
+    if (activeStrokeRef.current) return false
+    const resize = activeResizeRef.current
+    return activeDragRef.current?.pointerId === pointerId
+      || lassoDragRef.current?.pointerId === pointerId
+      || activeMarqueeRef.current?.pointerId === pointerId
+      || (resize?.pointerId === pointerId && !resize.created)
+      || activeEndpointRef.current?.pointerId === pointerId
+  }
+  const edgePanTick = () => {
+    const pan = edgePanRef.current
+    if (!pan) return
+    const canvas = canvasRef.current
+    if (!canvas || !editDragActive(pan.pointerId)) { edgePanRef.current = null; return }
+    const rect = canvas.getBoundingClientRect()
+    const step = edgePanStep(pan.state, pan.init.clientX ?? 0, pan.init.clientY ?? 0, rect, performance.now())
+    pan.state = step.state
+    if (step.dx !== 0 || step.dy !== 0) {
+      const before = viewportRef.current
+      // The same setter the wheel uses; it clamps to the sheet / stack. The drag then re-runs with the same screen point (a new canvas point).
+      applyViewportRef.current(panViewport(before, -step.dx, -step.dy))
+      const after = viewportRef.current
+      if (after.offsetX !== before.offsetX || after.offsetY !== before.offsetY) canvas.dispatchEvent(new PointerEvent('pointermove', { ...pan.init, bubbles: true, cancelable: true }))
+    }
+    requestAnimationFrame(edgePanTick)
+  }
+  /** Called for every move of a mouse / pen drag; starts the loop on the first edit-drag move. Not touch, and nothing runs while ink is being drawn. */
+  const trackEdgePan = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activeStrokeRef.current || !edgePanPointerAllowed(event.pointerType) || !editDragActive(event.pointerId)) return
+    const init: PointerEventInit = { pointerId: event.pointerId, pointerType: event.pointerType, isPrimary: event.isPrimary, clientX: event.clientX, clientY: event.clientY, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, altKey: event.altKey, metaKey: event.metaKey, buttons: event.buttons, button: event.button, pressure: event.pressure }
+    const pan = edgePanRef.current
+    if (pan && pan.pointerId === event.pointerId) { pan.init = init; return }
+    edgePanRef.current = { pointerId: event.pointerId, init, state: { enteredAt: null } }
+    requestAnimationFrame(edgePanTick)
+  }
+
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (PEN_BUTTON_DEBUG) showPenButtonState('move', event)
     if (event.pointerType === 'pen') touchNav.penSeen(performance.now())
+    trackEdgePan(event)
     moveEraserCursor(event)
     if (laserPointerRef.current === event.pointerId) {
       if (event.pointerType !== 'touch' || touchNav.touchCount() === 1) pushLaserPoints(event.nativeEvent.getCoalescedEvents?.().length ? event.nativeEvent.getCoalescedEvents() : [event])
