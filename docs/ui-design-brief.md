@@ -158,3 +158,10 @@ Next (from round 6 walk and review): connecting boxes is still the biggest frict
 - Menu sheet: descriptions wrap to two lines; the zoom control fades out while the menu is open.
 - Command palette has "New diagram…" and "Open library" (both open the Library).
 - Next: dark chrome decision for Chalkboard/Dark; backup/restore dialog polish; page-size tile units; review icon search and canvas-type picker when they land.
+
+## Round 11 (2026-11-29)
+- Page tiles on desktop speak in units people know: A4/A5 in mm, Letter in inches (orientation-aware), slides as ratios, Current "Grows", Wide "Big board", Tall "Long page"; the tooltip keeps the pixel size. Touch pickers keep pixels (tablet frozen).
+- Chrome tooltip uses `width: max-content` so the edge clamp works and long tips stay on one line.
+- Scroll-layout page pill on desktop sits at top 72px (under the bars), DM Sans 13px, 4px drop-in over 200ms; reduced motion = no movement.
+- Export dialog: disabled image tiles get a reason line; folds use a drawn chevron (rotates 90° in 160ms), never the browser triangle.
+- Next: dark chrome decision for Chalkboard/Dark; Export dialog height at 1024x700 (needs scroll to reach the fold); backup/restore dialog polish; review icon search and canvas-type picker when they land.

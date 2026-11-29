@@ -902,3 +902,8 @@ Desktop only: options panel docked bottom-left; dock tooltip ring for dark board
 ### 2026-11-29 UI round 10 (ui-polish, synced with desktop-20x)
 - Desktop chrome tooltip pill with shortcut chips (src/app/ChromeTooltip.tsx, src/chromeTip.ts); menu descriptions wrap to two lines; zoom control hidden while the desktop menu is open; palette entries "New diagram…" and "Open library".
 - Checks: npm test 2186 pass / 0 fail, npm run build ok, headless desktop walk 1440x900 and 1024x700 without console errors, tablet-mode load unchanged. Device-only: hover tooltips with a real mouse.
+
+### 2026-11-29 UI round 11 (ui-polish)
+- Desktop page tiles show mm/in/ratio/word captions (pixels in tooltip; touch unchanged); chrome tooltip width fix; desktop page pill moved under top bars; Export disabled-tile reason and chevron fold.
+- Checks: npm test 2255/2255, npm run build ok, headless desktop shots with no console errors. Device checks pending (see docs/progress/inkpad-ui-round-11-2026-11-29.md).
+
