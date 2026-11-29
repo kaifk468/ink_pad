@@ -1122,7 +1122,7 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .export-pages-label input[aria-invalid="true"] { border-color: #c0392b; }
 .export-pages-chip { min-height: 36px; padding: 4px 12px; font-size: 13px; }
 .export-pages-chip[aria-pressed="true"] { font-weight: 600; }
-.export-pages-error { flex-basis: 100%; margin: 0; color: #c0392b; }
+.export-pages-error, .file-panel .export-pages-field .export-pages-error { flex-basis: 100%; margin: 0; color: #c0392b; }
 
 /* Desktop navigation sheet (docs/ui-design-brief.md section 8). Tablet keeps the .menu-panel dropdown above. */
 .app-shell[data-input-mode="desktop"] .ms-sheet { position: fixed; z-index: 6; left: 16px; top: 72px; bottom: 90px; display: flex; flex-direction: column; width: 320px; max-width: calc(100vw - 32px); box-sizing: border-box; overflow: hidden; border: 1px solid var(--ip-line); border-radius: var(--ip-radius-sheet); background: var(--ip-surface); color: var(--ip-text); box-shadow: var(--ip-shadow-3); animation: ms-in var(--ip-dur-sheet) var(--ip-ease-out) both; }

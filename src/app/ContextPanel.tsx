@@ -340,8 +340,8 @@ export function ContextPanel(props: ContextPanelProps) {
       {props.centerPage && <div className="center-page-controls" role="group" aria-label="Center on page">
         <span className="panel-label">Center on page</span>
         <div className="selection-actions">
-          <button className="clear-selection-button" type="button" aria-label="Center on page horizontally" title="Centre the selection left to right on the page" onClick={() => props.centerPage?.onCenter('horizontal')}>Centre ↔</button>
-          <button className="clear-selection-button" type="button" aria-label="Center on page vertically" title="Centre the selection top to bottom on the page" onClick={() => props.centerPage?.onCenter('vertical')}>Centre ↕</button>
+          <button className="clear-selection-button" type="button" aria-label="Center on page horizontally" title="Centre the selection left to right on the page" onClick={() => props.centerPage?.onCenter('horizontal')}>Left–right</button>
+          <button className="clear-selection-button" type="button" aria-label="Center on page vertically" title="Centre the selection top to bottom on the page" onClick={() => props.centerPage?.onCenter('vertical')}>Top–bottom</button>
           <button className="clear-selection-button" type="button" aria-label="Center on page" title="Centre the selection on the page both ways" onClick={() => props.centerPage?.onCenter('both')}>Both</button>
         </div>
       </div>}

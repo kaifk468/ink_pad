@@ -66,7 +66,7 @@ function PagesField(props: { text: string; onChange: (text: string) => void; ran
   return (
     <div className="export-pages-field">
       <label className="export-pages-label">
-        <span>Pages</span>
+        <span>Pages (PDF, multi-page PNG)</span>
         <input type="text" value={props.text} placeholder="All" aria-label="Pages to export, such as All, Current or 2-4, 7" aria-invalid={invalid} spellCheck={false} autoComplete="off" onChange={(event) => props.onChange(event.target.value)} />
       </label>
       <button type="button" className="export-pages-chip" aria-pressed={norm === '' || norm === 'all'} onClick={() => props.onChange(PAGE_RANGE_ALL)}>All</button>
