@@ -93,7 +93,7 @@
 .app-shell[data-input-mode="desktop"] .chrome-tip {
   position: fixed; z-index: 60; transform: translate(-50%, -100%);
   display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px;
-  max-width: 280px; padding: 5px 8px; border-radius: 8px;
+  width: max-content; max-width: 280px; padding: 5px 8px; border-radius: 8px;
   background: var(--ip-text); color: #fff;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .22), 0 4px 12px rgba(0, 0, 0, .28);
   font-size: 12px; font-weight: 600; line-height: 1.3; text-align: center; pointer-events: none;
