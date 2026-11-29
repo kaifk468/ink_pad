@@ -3,7 +3,7 @@ import { DEFAULT_DOCUMENT_TITLE, MAX_TITLE_LENGTH, cleanTitle, documentItemCount
 /**
  * Local version history (#405): a few earlier copies of each diagram, kept in this browser's IndexedDB so an autosaved mistake can be
  * undone after the diagram was closed. Best effort only: every failure is swallowed, and a version is never written inside the save
- * path or while the pen is down. The record text is exactly stringifyDocument output, so the saved format does not change.
+ * path or while the pen is down. The record text is stringifyDocument output, or the storage's own raw text for a diagram this version only partly reads.
  * No React and no DOM; IndexedDB, the clock and the scheduler are injected.
  */
 
@@ -57,9 +57,10 @@ const DEFAULT_LIMITS: PruneLimits = { perDiagram: VERSION_MAX_PER_DIAGRAM, bytes
 
 /**
  * Which versions to delete. Per diagram the oldest go first until at most 30 versions and 20 MB remain; then, while all together are
- * over 150 MB, the oldest versions of the diagrams go on being deleted. The newest version of a diagram is never deleted.
+ * over 150 MB, the oldest versions of the diagrams go on being deleted, keeping each diagram's newest for last. The total is a hard cap:
+ * when only newest versions are left and the total is still over, those go too, oldest first, except the diagram open right now (openKey).
  */
-export function planPrune(all: readonly VersionMeta[], limits: PruneLimits = DEFAULT_LIMITS): string[] {
+export function planPrune(all: readonly VersionMeta[], limits: PruneLimits = DEFAULT_LIMITS, openKey: string | null = null): string[] {
   const groups = new Map<string, VersionMeta[]>()
   for (const version of all) groups.set(version.key, [...(groups.get(version.key) ?? []), version])
   const remove = new Set<string>()
@@ -82,6 +83,15 @@ export function planPrune(all: readonly VersionMeta[], limits: PruneLimits = DEF
       if (total <= limits.total) break
       remove.add(version.id)
       total -= version.bytes
+    }
+    if (total > limits.total) {
+      // hard cap: the newest versions of the other diagrams (oldest first) go too; the open diagram's versions stay
+      const rest = all.filter((version) => !remove.has(version.id) && version.key !== openKey).sort((a, b) => -byNewest(a, b))
+      for (const version of rest) {
+        if (total <= limits.total) break
+        remove.add(version.id)
+        total -= version.bytes
+      }
     }
   }
   return [...remove]
@@ -141,7 +151,13 @@ export function createIndexedDbVersionStore(): VersionStore {
       if (!db.objectStoreNames.contains(TEXT_STORE)) db.createObjectStore(TEXT_STORE, { keyPath: 'id' })
       if (!db.objectStoreNames.contains(META_STORE)) db.createObjectStore(META_STORE, { keyPath: 'id' }).createIndex('key', 'key')
     }
-    request.onsuccess = () => resolve(request.result)
+    request.onsuccess = () => {
+      const db = request.result
+      // another tab upgrading the database, or the browser closing the connection: drop it and open a fresh one next time
+      db.onversionchange = () => { try { db.close() } catch { /* ignore */ } opened = null }
+      db.onclose = () => { opened = null }
+      resolve(db)
+    }
     request.onerror = () => { opened = null; reject(request.error ?? new Error('Could not open the version store.')) }
     request.onblocked = () => { opened = null; reject(new Error('The version store is blocked by another tab.')) }
   }))
@@ -180,75 +196,136 @@ export type VersionKeeperDeps = {
   /** True while the pen or touch is drawing; the write then waits. */
   isInputActive?: () => boolean
   randomId?: () => string
+  /** The key of the diagram open right now (see versionKey): its versions are the last to go when the shared cap is hit. */
+  openKey?: () => string | null
+  /** navigator.storage.estimate, best effort: no new version is taken while the origin is more than 80% full. */
+  estimate?: () => Promise<{ usage?: number; quota?: number } | undefined>
+  /** A write that has not finished after this long stops holding its key (default 30 s). */
+  busyTimeoutMs?: number
+  totalLimit?: number
 }
+
+export const isQuotaError = (error: unknown): boolean => Boolean(error) && typeof error === 'object' && ((error as { name?: unknown }).name === 'QuotaExceededError' || (error as { code?: unknown }).code === 22)
+export const STORAGE_FULL_FRACTION = 0.8
+
+type Job = { key: string }
 
 /** Keeps the policy: a version when a diagram is opened, then at most one per ten minutes on a successful save. Never throws. */
 export function createVersionKeeper(deps: VersionKeeperDeps) {
   const { store, now, schedule } = deps
   const randomId = deps.randomId ?? (() => Math.random().toString(36).slice(2, 8))
+  const totalLimit = deps.totalLimit ?? VERSION_MAX_BYTES_TOTAL
+  const limits: PruneLimits = { ...DEFAULT_LIMITS, total: totalLimit }
   const lastTaken = new Map<string, number>()
   const busy = new Set<string>()
+  /** Versions scheduled but not written yet: a rename moves their key so they are not written under the old one. */
+  const pending = new Set<Job>()
 
-  const take = async (key: string, getText: () => string, reason: VersionReason): Promise<boolean> => {
+  const prune = async (cap: number) => {
+    const remove = planPrune(await store.listMeta(), { ...limits, total: cap }, deps.openKey?.() ?? null)
+    if (remove.length > 0) await store.remove(remove)
+  }
+
+  const storageTooFull = async (): Promise<boolean> => {
     try {
-      const text = getText()
-      const newest = sortVersions(await store.listMeta(key))[0] ?? null
-      if (reason === 'autosave' && newest && !autosaveDue(Date.parse(newest.savedAt), now())) return false
+      const estimate = await deps.estimate?.()
+      return Boolean(estimate?.usage && estimate.quota && estimate.usage > estimate.quota * STORAGE_FULL_FRACTION)
+    } catch { return false }
+  }
+
+  const take = async (job: Job, getText: () => string | Promise<string>, reason: VersionReason): Promise<boolean> => {
+    try {
+      const newest = sortVersions(await store.listMeta(job.key))[0] ?? null
+      if (reason === 'autosave' && newest) {
+        const newestAt = Date.parse(newest.savedAt)
+        if (!autosaveDue(newestAt, now())) {
+          if (Number.isFinite(newestAt)) lastTaken.set(job.key, newestAt) // later saves are then cheap, with no stringify
+          return false
+        }
+      }
+      if (reason !== 'before-restore' && await storageTooFull()) return false
+      const text = await getText()
       if (newest) {
         const previous = await store.get(newest.id)
         if (previous && sameVersionContent(previous.text, text)) return false
       }
       const stamp = now()
-      const record: VersionRecord = { key, id: `${String(stamp).padStart(14, '0')}-${randomId()}`, savedAt: new Date(stamp).toISOString(), text, bytes: text.length, ...describeText(text), reason }
-      await store.put(record)
-      lastTaken.set(key, stamp)
-      const remove = planPrune(await store.listMeta())
-      if (remove.length > 0) await store.remove(remove)
+      const record: VersionRecord = { key: job.key, id: `${String(stamp).padStart(14, '0')}-${randomId()}`, savedAt: new Date(stamp).toISOString(), text, bytes: text.length, ...describeText(text), reason }
+      try {
+        await store.put(record)
+      } catch (error) {
+        // the origin is full (the drawings share it): make room, but never retry this write
+        if (isQuotaError(error)) { try { await prune(Math.floor(totalLimit / 2)) } catch { /* ignore */ } }
+        return false
+      }
+      lastTaken.set(record.key, stamp)
+      await prune(totalLimit)
       return true
     } catch {
       return false // versions are best effort: a full disk or a blocked store must never reach the person
     }
   }
 
-  const later = (key: string, getText: () => string, reason: VersionReason) => {
+  const later = (initialKey: string, getText: () => string | Promise<string>, reason: VersionReason) => {
+    const job: Job = { key: initialKey }
+    pending.add(job)
     const run = () => {
       try {
         if (deps.isInputActive?.()) { schedule(run); return }
+        pending.delete(job)
+        const key = job.key
         if (busy.has(key)) return
         busy.add(key)
-        void take(key, getText, reason).finally(() => busy.delete(key))
-      } catch { /* ignore */ }
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const guard = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), deps.busyTimeoutMs ?? 30_000) })
+        void Promise.race([take(job, getText, reason), guard]).finally(() => { clearTimeout(timer); busy.delete(key) })
+      } catch { pending.delete(job) }
     }
-    try { schedule(run) } catch { /* ignore */ }
+    try { schedule(run) } catch { pending.delete(job) }
   }
 
   return {
-    /** A stored diagram was opened with this text. */
-    opened(kind: VersionKind, docId: string | null, getText: () => string) {
+    /** A stored diagram was opened with this text (it may come from the storage's raw text, hence async). */
+    opened(kind: VersionKind, docId: string | null, getText: () => string | Promise<string>) {
       if (!docId) return
       later(versionKey(kind, docId), getText, 'opened')
     },
     /** A save succeeded. Cheap when a version was taken less than ten minutes ago. */
-    saved(kind: VersionKind, docId: string | null, getText: () => string) {
+    saved(kind: VersionKind, docId: string | null, getText: () => string | Promise<string>) {
       if (!docId) return
       const key = versionKey(kind, docId)
       const last = lastTaken.get(key)
       if (last !== undefined && !autosaveDue(last, now())) return
       later(key, getText, 'autosave')
     },
-    /** A device file was renamed: its versions follow it. */
+    /** A device file was renamed or moved: its versions follow it, and a version still waiting to be written goes under the new key. */
     async rekey(kind: VersionKind, fromId: string, toId: string): Promise<void> {
+      const from = versionKey(kind, fromId)
+      const to = versionKey(kind, toId)
+      for (const job of pending) if (job.key === from) job.key = to
+      const last = lastTaken.get(from)
+      if (last !== undefined) lastTaken.set(to, last)
+      lastTaken.delete(from)
       try {
-        const from = versionKey(kind, fromId)
-        const to = versionKey(kind, toId)
-        const metas = await store.listMeta(from)
-        for (const meta of metas) {
+        for (const meta of await store.listMeta(from)) {
           const record = await store.get(meta.id)
           if (record) await store.put({ ...record, key: to })
         }
-        const last = lastTaken.get(from)
-        if (last !== undefined) lastTaken.set(to, last)
-        lastTaken.delete(from)
+      } catch { /* ignore */ }
+    },
+    /** A device folder was renamed or moved: every key below it follows. */
+    async rekeyPrefix(kind: VersionKind, fromFolder: string, toFolder: string): Promise<void> {
+      const from = `${versionKey(kind, fromFolder)}/`
+      const to = `${versionKey(kind, toFolder)}/`
+      const swap = (key: string) => to + key.slice(from.length)
+      for (const job of pending) if (job.key.startsWith(from)) job.key = swap(job.key)
+      for (const [key, last] of [...lastTaken]) if (key.startsWith(from)) { lastTaken.set(swap(key), last); lastTaken.delete(key) }
+      try {
+        for (const meta of await store.listMeta()) {
+          if (!meta.key.startsWith(from)) continue
+          const record = await store.get(meta.id)
+          if (record) await store.put({ ...record, key: swap(meta.key) })
+        }
       } catch { /* ignore */ }
     },
     /** This diagram's versions, newest first; empty when the store cannot be read. */

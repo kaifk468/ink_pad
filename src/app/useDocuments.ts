@@ -9,7 +9,7 @@ import { copyStoredDiagram as copyDiagramOnBackend } from '../libraryCopy'
 import { pageCopyDocument } from '../pageCopy'
 import { PAGE_PREVIEW_TOO_LARGE, THUMBNAIL_MAX_SVG_CHARS, thumbnailSize } from '../thumbnail'
 import { moveStarred, readStarred, starsToUpload, toggleStarred, writeStarred } from '../starred'
-import { STORAGE_MODE_KEY, createDeviceBackend, isDeviceFolderSupported, loadDeviceHandle, pickDeviceFolder, queryDevicePermission, requestDevicePermission, saveDeviceHandle, type DirHandle } from '../deviceStore'
+import { STORAGE_MODE_KEY, baseName, createDeviceBackend, fileBase, parentOfPath, isDeviceFolderSupported, loadDeviceHandle, pickDeviceFolder, queryDevicePermission, requestDevicePermission, saveDeviceHandle, type DirHandle } from '../deviceStore'
 import { diagramsInFolder, folderAndDescendantIds } from '../folderTree'
 import { DriveAuthError, DriveHttpError, createDriveBackend, fetchDriveProfile, type DriveEnv } from '../googleDrive'
 import { createIndexedDbDriveCache, type DriveCache } from '../driveCache'
@@ -41,7 +41,7 @@ import { writeZip } from '../zipStore'
 import { COPY_IMAGE_FAILED, exportBaseName, isSelectionExport, itemsForExport, readPdfPageNumbers, readTransparentExport, usesExcalifont, writePdfPageNumbers, writeTransparentExport } from '../exportOptions'
 import { loadExcalifontCss } from '../fontEmbed'
 import { readLastPage } from '../pages'
-import { createIndexedDbVersionStore, createVersionKeeper, versionCopyTitle, type VersionKeeper, type VersionMeta } from '../versionHistory'
+import { createIndexedDbVersionStore, createVersionKeeper, versionCopyTitle, versionKey, type VersionKeeper, type VersionMeta } from '../versionHistory'
 import { acquireTabLock, createIndexedDbSafetyStore, createLocalStorageEmergency, createLocalStoragePointer, createSafetyKeeper, type RestoredCopy, type SafetyKeeper } from '../safetyCopy'
 
 /**
@@ -270,9 +270,24 @@ export function useDocuments(host: DocumentHost) {
       now: () => Date.now(),
       schedule: (work) => { window.setTimeout(work, 1500) },
       isInputActive: () => hostRef.current.isInputActive(),
+      openKey: () => (docIdRef.current ? versionKey(backendRef.current.kind, docIdRef.current) : null),
+      estimate: async () => { try { return await navigator.storage?.estimate?.() } catch { return undefined } },
     })
   }
   const versions = versionsRef.current
+  /** The latest Library list for code that runs inside the save chain (a render's `library` can be out of date by then). */
+  const libraryRef = useRef(library)
+  libraryRef.current = library
+  /** The folder a stored diagram is in, without waiting for the Library list: a device id is its path, the browser answers itself. */
+  const folderOfStored = async (backend: StorageBackend, id: string | null): Promise<string | null> => {
+    if (!id) return null
+    if (backend.kind === 'device') return parentOfPath(id)
+    try {
+      const found = await backend.folderOf?.(id)
+      if (found !== undefined) return found
+    } catch { /* fall back to the list */ }
+    return libraryRef.current.find((entry) => entry.id === id)?.folderId ?? null
+  }
   /** A diagram came back from the safety copy at startup; the storage's own copy must not replace it. */
   const restoredRef = useRef(false)
 
@@ -458,7 +473,14 @@ export function useDocuments(host: DocumentHost) {
     pendingFolderRef.current = null
     forceSaveRef.current = false
     hostRef.current.loadDocument(loaded, id ? readLastPage(id) : 0, atPageTop)
-    versions.opened(backendRef.current.kind, id, () => stringifyDocument(loaded))
+    const openedBackend = backendRef.current
+    // A diagram this version reads only partly is kept as the storage holds it, so a version restored from it loses nothing the file had.
+    versions.opened(openedBackend.kind, id, async () => {
+      if (id && isLossyParse(loaded) && openedBackend.loadText) {
+        try { const raw = await openedBackend.loadText(id); if (raw !== null) return raw } catch { /* fall back to what the editor holds */ }
+      }
+      return stringifyDocument(loaded)
+    })
     if (id) {
       loadedBadgesRef.current.set(id, pageBadgeInfoOf(loaded.page))
       setLibrary((current) => withLoadedBadges(current, loadedBadgesRef.current))
@@ -611,6 +633,7 @@ export function useDocuments(host: DocumentHost) {
       const moved = await backendRef.current.renameFolder(id, name)
       if (moved) {
         void keeper.rekey(backendRef.current.kind, moved.from, moved.to)
+        void versions.rekeyPrefix(backendRef.current.kind, moved.from, moved.to)
         const rebase = (path: string | null) => (path === moved.from ? moved.to : path && path.startsWith(`${moved.from}/`) ? moved.to + path.slice(moved.from.length) : path)
         const nextDoc = rebase(docIdRef.current)
         if (nextDoc !== docIdRef.current) {
@@ -673,7 +696,7 @@ export function useDocuments(host: DocumentHost) {
     try {
       await persistNow()
       const newId = await backendRef.current.move(docId, folderId)
-      if (newId !== docId) void keeper.rekey(backendRef.current.kind, docId, newId)
+      if (newId !== docId) { void keeper.rekey(backendRef.current.kind, docId, newId); void versions.rekey(backendRef.current.kind, docId, newId) }
       if (docIdRef.current === docId && newId !== docId) {
         docIdRef.current = newId
         setCurrentDocId(newId)
@@ -719,9 +742,8 @@ export function useDocuments(host: DocumentHost) {
       const now = new Date().toISOString()
       const copy: InkPadDocument = { ...parsed.document, title: versionCopyTitle(docMetaRef.current.title || parsed.document.title, version.savedAt), createdAt: now, updatedAt: now }
       const lossy = isLossyParse(parsed.document) || Boolean(parsed.droppedItems)
-      const folderId = library.find((entry) => entry.id === docIdRef.current)?.folderId ?? null
       let newId = ''
-      const body = async () => { newId = await backendRef.current.save(null, copy, folderId) }
+      const body = async () => { newId = await backendRef.current.save(null, copy, await folderOfStored(backendRef.current, docIdRef.current)) }
       const run = saveChainRef.current.then(body, body)
       saveChainRef.current = run.then(() => undefined, () => undefined)
       await run
@@ -763,6 +785,7 @@ export function useDocuments(host: DocumentHost) {
         const newId = await backend.save(id, { ...stored, title: cleaned }, null)
         if (backendRef.current === backend && newId !== id) {
           void keeper.rekey(backend.kind, id, newId)
+          void versions.rekey(backend.kind, id, newId)
           changeLocalStars((ids) => moveStarred(ids, id, newId))
           void deleteThumbnail(id).catch(() => undefined)
           setThumbnails((current) => { if (!(id in current)) return current; const { [id]: _gone, ...rest } = current; return rest })
@@ -806,7 +829,7 @@ export function useDocuments(host: DocumentHost) {
           if (!sameSignature(currentSignature(), savedSignatureRef.current)) throw new Error('That diagram has changes that are not saved yet. Wait until it is saved, then copy it.')
           sourceId = docIdRef.current
         } else if (await keeper.recordFor(backend.kind, id)) throw new Error('That diagram has changes that are not saved yet. Wait until it is saved, then copy it.')
-        const folderId = library.find((entry) => entry.id === sourceId || entry.id === id)?.folderId ?? null
+        const folderId = await folderOfStored(backend, sourceId)
         const made = await copyDiagramOnBackend(backend, sourceId, folderId)
         madeTitle = made.title
         // the copy starts with the original's picture (stored apart from the diagram, by id)
@@ -841,13 +864,16 @@ export function useDocuments(host: DocumentHost) {
         const backend = backendRef.current
         const made = pageCopyDocument(buildCurrentDocument(), pageIndex)
         if (!made) throw new Error('That page no longer exists.')
-        const folderId = docIdRef.current ? library.find((entry) => entry.id === docIdRef.current)?.folderId ?? null : pendingFolderRef.current
+        const folderId = docIdRef.current ? await folderOfStored(backend, docIdRef.current) : pendingFolderRef.current
         const newId = await backend.save(null, made, folderId)
         let title = made.title
-        try {
-          const stored = await backend.load(newId)
-          if (stored?.title) title = stored.title
-        } catch { /* saved; the toast falls back to the requested title */ }
+        if (backend.kind === 'device') title = fileBase(baseName(newId)) || title // a device file's title is its file name; no reload needed
+        else {
+          try {
+            const stored = await backend.load(newId)
+            if (stored?.title) title = stored.title
+          } catch { /* saved; the toast falls back to the requested title */ }
+        }
         result = { id: newId, title }
       } catch (error) {
         setFileNotice(errorText(error, 'Could not copy that page.'))
@@ -1600,12 +1626,17 @@ export function useDocuments(host: DocumentHost) {
   // Stable identity: HomeScreen's search scan depends on it and must not restart on every render.
   const loadForSearch = useCallback((id: string) => loadLocalCopyForSearch(backendRef.current.kind, id, { browserDocument: loadStoredDocument, driveCached: (docId) => getDriveCache().get(docId) }), [])
 
+  // Stable identity: VersionsDialog re-reads the store when this changes.
+  const openVersionAsCopyRef = useRef(openVersionAsCopy)
+  openVersionAsCopyRef.current = openVersionAsCopy
+  const versionsApi = useMemo(() => ({ list: (docId: string) => versions.list(backendRef.current.kind, docId), openAsCopy: (version: VersionMeta) => openVersionAsCopyRef.current(version) }), [versions])
+
   return {
     loadForSearch, filePanelOpen, setFilePanelOpen, refreshLibrary, refreshLibraryIfStale, thumbnails, captureThumbnail, renderPageThumbnail, starredIds, toggleStar, docTitle, saveStatus, autosavePending, fileNotice, setFileNotice, library, folders, currentDocId,
     storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine, backupReminderNotice, snoozeBackupNotice,
     newDiagramIn, createFolder, renameFolder, deleteFolder, releaseFolderTarget, moveDiagram, moveFolder,
     scheduleAutosave, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram, copyPageToNewDiagram,
-    versionsApi: { list: (docId: string) => versions.list(backendRef.current.kind, docId), openAsCopy: openVersionAsCopy },
+    versionsApi,
     exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, exportPagesPdf, exportPagesPng, exportAllPagesPng, pagesPngBusy, copyPngToClipboard, transparentExport, setTransparentExport, pdfPageNumbers, setPdfPageNumbers, exportToNotebookLm, exportBusy,
   }
 }

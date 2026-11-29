@@ -118,10 +118,107 @@ test('the global cap removes other diagrams oldest first and keeps each newest',
   assert.deepEqual(v.planPrune(all), ['k0-old'], 'the oldest non-newest version goes first')
   const exact = all.slice(2) // 140 MB: nothing to do
   assert.deepEqual(v.planPrune(exact), [])
-  const huge = all.map((m) => ({ ...m, bytes: 19 * MB })) // 418 MB: far over, newest of every diagram still stays
-  const gone = new Set(v.planPrune(huge))
-  assert.equal(gone.size, 11)
-  for (let i = 0; i < 11; i++) { assert.ok(gone.has(`k${i}-old`)); assert.ok(!gone.has(`k${i}-new`)) }
+  const huge = all.map((m) => ({ ...m, bytes: 19 * MB })) // 418 MB: far over; the cap is hard, only the open diagram keeps its newest
+  const gone = new Set(v.planPrune(huge, undefined, 'k3'))
+  const left = huge.filter((m) => !gone.has(m.id))
+  assert.ok(left.reduce((sum, m) => sum + m.bytes, 0) <= 150 * MB, 'the total is at or under the cap')
+  assert.ok(!gone.has('k3-new'), 'the open diagram keeps its newest version')
+  assert.ok(gone.has('k0-new') && gone.has('k0-old'), 'the oldest other diagram goes first')
+})
+
+test('hard cap: newest versions of other diagrams go oldest first, the open diagram stays', () => {
+  const MB = 1024 * 1024
+  const day = (n) => new Date(Date.UTC(2026, 0, 1 + n)).toISOString()
+  const all = [meta('open', 'open-1', day(1), 100 * MB), meta('a', 'a-1', day(5), 40 * MB), meta('b', 'b-1', day(6), 40 * MB), meta('c', 'c-1', day(7), 40 * MB)]
+  assert.deepEqual(new Set(v.planPrune(all, undefined, 'open')), new Set(['a-1', 'b-1']), 'oldest others first until 140 MB')
+  const only = [meta('open', 'o1', day(1), 160 * MB)]
+  assert.deepEqual(v.planPrune(only, undefined, 'open'), [], 'the open diagram alone is never dropped')
+})
+
+test('a quota error on put prunes to half the cap and does not retry; usage over 80% skips the version', async () => {
+  const MB = 1024 * 1024
+  const inner = v.createMemoryVersionStore()
+  let puts = 0
+  let failNext = false
+  const store = { ...inner, async put(record) { puts += 1; if (failNext) { const e = new Error('full'); e.name = 'QuotaExceededError'; throw e } return inner.put(record) } }
+  const clock = { t: Date.parse('2026-11-29T10:00:00.000Z') }
+  const queue = []
+  const keeper = v.createVersionKeeper({ store, now: () => clock.t, schedule: (w) => queue.push(w), randomId: () => 'x' + puts, totalLimit: 10 * MB, openKey: () => 'browser:open' })
+  const drain = async () => { while (queue.length) { queue.shift()(); for (let i = 0; i < 30; i++) await Promise.resolve(); await new Promise((r) => setImmediate(r)) } }
+  for (const [i, key] of ['a', 'b', 'c'].entries()) await inner.put({ key: `browser:${key}`, id: `id-${key}`, savedAt: new Date(Date.UTC(2026, 0, 1 + i)).toISOString(), bytes: 4 * MB, pageCount: 1, itemCount: 0, title: key, reason: 'opened', text: '{}' })
+  failNext = true
+  keeper.opened('browser', 'open', () => textOf('A', 1))
+  await drain()
+  assert.equal(puts, 1, 'no retry')
+  const left = await inner.listMeta()
+  assert.ok(left.reduce((sum, m) => sum + m.bytes, 0) <= 5 * MB, 'pruned to half the cap')
+  // storage estimate
+  const k2 = v.createVersionKeeper({ store: inner, now: () => clock.t, schedule: (w) => queue.push(w), estimate: async () => ({ usage: 85, quota: 100 }) })
+  k2.opened('browser', 'zz', () => textOf('Z', 1))
+  await drain()
+  assert.equal((await k2.list('browser', 'zz')).length, 0)
+})
+
+test('autosave: not due means getText is never called, and lastTaken follows the newest version', async () => {
+  const { keeper, drain, clock, store } = setup()
+  keeper.opened('browser', 'd', () => textOf('A', 1))
+  await drain()
+  clock.t += 3 * MIN
+  let calls = 0
+  const { keeper: fresh, drain: drain2 } = (() => { const q = []; const k = v.createVersionKeeper({ store, now: () => clock.t, schedule: (w) => q.push(w) }); return { keeper: k, drain: async () => { while (q.length) { q.shift()(); for (let i = 0; i < 30; i++) await Promise.resolve(); await new Promise((r) => setImmediate(r)) } } } })()
+  fresh.saved('browser', 'd', () => { calls += 1; return textOf('A', 2) })
+  await drain2()
+  assert.equal(calls, 0, 'not due: no stringify')
+  fresh.saved('browser', 'd', () => { calls += 1; return textOf('A', 3) })
+  assert.equal(calls, 0, 'lastTaken was set from the newest version, so the next save is cheap')
+  clock.t += 10 * MIN
+  fresh.saved('browser', 'd', () => textOf('A', 4))
+  await drain2()
+  assert.equal((await fresh.list('browser', 'd')).length, 2)
+})
+
+test('rekeyPrefix moves every version below a renamed device folder; a pending snapshot is written under the new key', async () => {
+  const { keeper, drain, queue } = setup()
+  keeper.opened('device', 'A/x.inkpad', () => textOf('X', 1))
+  keeper.opened('device', 'A/sub/y.inkpad', () => textOf('Y', 1))
+  keeper.opened('device', 'AB/z.inkpad', () => textOf('Z', 1))
+  await drain()
+  keeper.opened('device', 'A/pending.inkpad', () => textOf('P', 1)) // scheduled, not written yet
+  await keeper.rekeyPrefix('device', 'A', 'B')
+  assert.equal((await keeper.list('device', 'B/x.inkpad')).length, 1)
+  assert.equal((await keeper.list('device', 'B/sub/y.inkpad')).length, 1)
+  assert.equal((await keeper.list('device', 'A/x.inkpad')).length, 0)
+  assert.equal((await keeper.list('device', 'AB/z.inkpad')).length, 1, 'a sibling with the same leading letters is not touched')
+  await drain()
+  assert.equal((await keeper.list('device', 'B/pending.inkpad')).length, 1)
+  assert.equal((await keeper.list('device', 'A/pending.inkpad')).length, 0)
+  assert.equal(queue.length, 0)
+})
+
+test('a rename right after open writes the pending snapshot under the new id', async () => {
+  const { keeper, drain } = setup()
+  keeper.opened('device', 'old.inkpad', () => textOf('A', 1))
+  await keeper.rekey('device', 'old.inkpad', 'new.inkpad')
+  await drain()
+  assert.equal((await keeper.list('device', 'new.inkpad')).length, 1)
+  assert.equal((await keeper.list('device', 'old.inkpad')).length, 0)
+})
+
+test('a write that never finishes does not hold its key forever', async () => {
+  const inner = v.createMemoryVersionStore()
+  let hang = true
+  const store = { ...inner, put: (r) => (hang ? new Promise(() => undefined) : inner.put(r)) }
+  const clock = { t: Date.parse('2026-11-29T10:00:00.000Z') }
+  const queue = []
+  const keeper = v.createVersionKeeper({ store, now: () => clock.t, schedule: (w) => queue.push(w), busyTimeoutMs: 20 })
+  keeper.opened('browser', 'd', () => textOf('A', 1))
+  queue.shift()()
+  await new Promise((r) => setTimeout(r, 60))
+  hang = false
+  keeper.opened('browser', 'd', () => textOf('A', 2))
+  queue.shift()()
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal((await keeper.list('browser', 'd')).length, 1)
 })
 
 test('the keeper prunes after writing and keeps the cap', async () => {
@@ -176,9 +273,10 @@ test('copy title: day, month and local time, shortened to fit', () => {
 test('wiring: save and open paths call the version hooks; menus and palette expose Versions', async () => {
   const docs = await readFile(new URL('../src/app/useDocuments.ts', import.meta.url), 'utf8')
   assert.match(docs, /versions\.saved\(backend\.kind, newId, \(\) => stringifyDocument\(saved\)\)/)
-  assert.match(docs, /versions\.opened\(backendRef\.current\.kind, id, \(\) => stringifyDocument\(loaded\)\)/)
+  assert.match(docs, /versions\.opened\(openedBackend\.kind, id, async \(\) => \{[\s\S]*?loadText\(id\)[\s\S]*?stringifyDocument\(loaded\)/)
+  assert.match(docs, /versions\.rekeyPrefix\(/)
   assert.match(docs, /versions\.rekey\(/)
-  assert.match(docs, /backendRef\.current\.save\(null, copy, folderId\)/)
+  assert.match(docs, /backendRef\.current\.save\(null, copy, await folderOfStored\(/)
   const tablet = await readFile(new URL('../src/app/TopLeftBar.tsx', import.meta.url), 'utf8')
   const desktop = await readFile(new URL('../src/app/DesktopMenuSheet.tsx', import.meta.url), 'utf8')
   assert.match(tablet, /Versions…/)
