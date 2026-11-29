@@ -6,6 +6,7 @@ import { DEFAULT_DOCUMENT_TITLE, cleanTitle, createDocument, documentFileName, i
 import { deleteThumbnail, downloadBlob, loadCurrentDocumentId, loadStoredDocument, loadThumbnails, saveCurrentDocumentId, saveThumbnail, type DocumentSummary, type FolderRecord } from '../documentStore'
 import { shouldRefreshLibrary } from '../libraryRefresh'
 import { copyStoredDiagram as copyDiagramOnBackend } from '../libraryCopy'
+import { pageCopyDocument } from '../pageCopy'
 import { PAGE_PREVIEW_TOO_LARGE, THUMBNAIL_MAX_SVG_CHARS, thumbnailSize } from '../thumbnail'
 import { moveStarred, readStarred, starsToUpload, toggleStarred, writeStarred } from '../starred'
 import { STORAGE_MODE_KEY, createDeviceBackend, isDeviceFolderSupported, loadDeviceHandle, pickDeviceFolder, queryDevicePermission, requestDevicePermission, saveDeviceHandle, type DirHandle } from '../deviceStore'
@@ -828,6 +829,37 @@ export function useDocuments(host: DocumentHost) {
     return ok ? madeTitle : false
   }
 
+  /**
+   * #408 Copies one page of the open diagram to a new diagram (page items, name and page settings) in the same folder, inside the save chain.
+   * The open diagram is only read; the new one is not opened. Returns its id and real title (a device folder may number a clash), or false with a notice.
+   */
+  const copyPageToNewDiagram = async (pageIndex: number): Promise<{ id: string; title: string } | false> => {
+    setFileNotice(null)
+    let result: { id: string; title: string } | false = false
+    const body = async () => {
+      try {
+        const backend = backendRef.current
+        const made = pageCopyDocument(buildCurrentDocument(), pageIndex)
+        if (!made) throw new Error('That page no longer exists.')
+        const folderId = docIdRef.current ? library.find((entry) => entry.id === docIdRef.current)?.folderId ?? null : pendingFolderRef.current
+        const newId = await backend.save(null, made, folderId)
+        let title = made.title
+        try {
+          const stored = await backend.load(newId)
+          if (stored?.title) title = stored.title
+        } catch { /* saved; the toast falls back to the requested title */ }
+        result = { id: newId, title }
+      } catch (error) {
+        setFileNotice(errorText(error, 'Could not copy that page.'))
+      }
+    }
+    const run = saveChainRef.current.then(body, body)
+    saveChainRef.current = run
+    await run
+    if (result) await refreshLibrary()
+    return result
+  }
+
   const renameDiagram = (title: string): Promise<void> => {
     const cleaned = cleanTitle(title)
     docMetaRef.current = { ...docMetaRef.current, title: cleaned }
@@ -1572,7 +1604,7 @@ export function useDocuments(host: DocumentHost) {
     loadForSearch, filePanelOpen, setFilePanelOpen, refreshLibrary, refreshLibraryIfStale, thumbnails, captureThumbnail, renderPageThumbnail, starredIds, toggleStar, docTitle, saveStatus, autosavePending, fileNotice, setFileNotice, library, folders, currentDocId,
     storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine, backupReminderNotice, snoozeBackupNotice,
     newDiagramIn, createFolder, renameFolder, deleteFolder, releaseFolderTarget, moveDiagram, moveFolder,
-    scheduleAutosave, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram,
+    scheduleAutosave, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram, copyPageToNewDiagram,
     versionsApi: { list: (docId: string) => versions.list(backendRef.current.kind, docId), openAsCopy: openVersionAsCopy },
     exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, exportPagesPdf, exportPagesPng, exportAllPagesPng, pagesPngBusy, copyPngToClipboard, transparentExport, setTransparentExport, pdfPageNumbers, setPdfPageNumbers, exportToNotebookLm, exportBusy,
   }

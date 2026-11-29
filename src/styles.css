@@ -1008,6 +1008,8 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .page-tile-bar button { display: grid; place-items: center; width: 44px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #343944; cursor: pointer; touch-action: manipulation; }
 .page-tile-bar button:hover:not(:disabled) { background: #f1f2f5; }
 .page-tile-bar button:disabled { opacity: .3; cursor: default; }
+.page-tile-copy { width: 100%; min-height: 44px; margin-top: 4px; padding: 0 10px; border: 1px solid #d5d9e2; border-radius: 10px; background: #fff; color: #343944; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+.page-tile-copy:hover { background: #f1f2f5; }
 .page-tile-name { box-sizing: border-box; width: 100%; min-height: 32px; padding: 4px 8px; border: 1px solid #d9dce2; border-radius: 8px; background: #fff; color: #343944; font: inherit; font-size: 13px; text-align: center; }
 .page-tile-name::placeholder { color: #9aa1ae; }
 .page-tile-number { font-weight: 700; color: #343944; }

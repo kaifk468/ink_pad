@@ -22,13 +22,15 @@ type PageOverviewProps = {
   /** False at the page limit or while the page on screen is blank. */
   canInsertBefore: boolean
   insertBeforeHint: string
+  /** #408 Copy the page at `index` to a new diagram (the overview stays open). */
+  onCopyToDiagram: (index: number) => void
   onClose: () => void
 }
 
 const arrow = { viewBox: '0 0 24 24', width: 18, height: 18, 'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 2.2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const
 
 /** Modal grid with a thumbnail and number for every page. Tap a tile to go there; the small arrows move that page earlier or later. Esc, the close button or a click outside closes it. */
-export function PageOverview({ count, current, loadThumbnail, onGo, onMove, names, onRename, onInsertBefore, canInsertBefore, insertBeforeHint, onClose }: PageOverviewProps) {
+export function PageOverview({ count, current, loadThumbnail, onGo, onMove, names, onRename, onInsertBefore, canInsertBefore, insertBeforeHint, onCopyToDiagram, onClose }: PageOverviewProps) {
   // undefined = not drawn yet, null = blank page. Moving a page moves its picture too, so nothing is redrawn.
   const [pictures, setPictures] = useState<Array<string | null | undefined>>(() => Array.from({ length: count }, () => undefined))
   const loadRef = useRef(loadThumbnail)
@@ -89,6 +91,7 @@ export function PageOverview({ count, current, loadThumbnail, onGo, onMove, name
                 <button type="button" aria-label={`Move page ${index + 1} later`} title="Move later" disabled={index === count - 1} onClick={() => move(index, index + 1)}><svg {...arrow}><path d="M9 6l6 6-6 6" /></svg></button>
               </div>
               <PageNameInput index={index} name={names[index] ?? ''} onRename={onRename} />
+              <button type="button" className="page-tile-copy" aria-label={`Copy page ${index + 1} to a new diagram`} title="Copy this page to a new diagram" onClick={() => onCopyToDiagram(index)}>Copy to new diagram</button>
             </li>
           ))}
         </ul>

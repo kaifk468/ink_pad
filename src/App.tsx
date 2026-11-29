@@ -595,7 +595,7 @@ function App() {
     filePanelOpen, setFilePanelOpen, refreshLibrary, refreshLibraryIfStale, thumbnails, captureThumbnail, renderPageThumbnail, starredIds, toggleStar, docTitle, saveStatus, autosavePending, fileNotice, setFileNotice, library, folders, currentDocId,
     storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, versionsApi, lastBackupLine, backupReminderNotice, snoozeBackupNotice,
     newDiagramIn, createFolder, renameFolder, deleteFolder, releaseFolderTarget, moveDiagram, moveFolder,
-    loadForSearch, scheduleAutosave: scheduleAutosaveBase, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram,
+    loadForSearch, scheduleAutosave: scheduleAutosaveBase, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram, copyPageToNewDiagram,
     exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, exportPagesPdf, exportPagesPng, exportAllPagesPng, pagesPngBusy, copyPngToClipboard, transparentExport, setTransparentExport, pdfPageNumbers, setPdfPageNumbers, exportToNotebookLm, exportBusy,
   } = useDocuments({
     getItems: () => strokesRef.current,
@@ -5945,6 +5945,13 @@ function App() {
     return done
   }
 
+  /** #408 Copy page to a new diagram: a new diagram with only that page is saved in the same folder; the person stays here and can open it from the toast. */
+  const copyPageToDiagram = async (index: number) => {
+    const made = await copyPageToNewDiagram(index)
+    if (!made) return
+    showActionToast(`Copied to ${made.title}`, { label: 'Open', run: () => { void openStoredDiagram(made.id) } })
+  }
+
   /** #407 Insert page list: one ordinary text item, a line per page ("1. Contents"), at the view centre in the default text style. One undo step (insertPasted saves history). */
   const insertPageList = () => {
     if (penBusy()) return
@@ -6497,6 +6504,7 @@ function App() {
     { id: 'page:overview', label: 'Page overview', group: 'Pages', keywords: 'pages thumbnails grid reorder move jump', run: () => setPageOverviewOpen(true) },
     { id: 'page:insertBefore', label: 'Insert page before this one', group: 'Pages', keywords: 'add new blank page front cover earlier', run: insertPageBefore },
     { id: 'page:list', label: 'Insert page list', group: 'Pages', keywords: 'contents table of contents index pages names text', run: insertPageList },
+    { id: 'page:copyToDiagram', label: 'Copy page to a new diagram', group: 'Pages', keywords: 'copy page export separate new diagram notebook split reuse', run: () => { void copyPageToDiagram(pageIndexRef.current) } },
     { id: 'page:duplicate', label: 'Duplicate page', group: 'Pages', keywords: 'copy page clone', run: duplicatePage },
     ...(currentSelectionKeys().size > 0 ? movePaletteEntries(pagesRef.current.map((slot) => slot.name ?? ''), pageIndexRef.current, canAddPage(pagesRef.current.length)).map((row) => ({ id: row.id, label: row.label, group: 'Pages', keywords: 'move selection send items to page', run: () => { moveSelectionToPageNow(row.target) } })) : []),
     ...goToPageRows(pagesRef.current.map((slot) => slot.name ?? '')).map((row) => ({ id: row.id, label: row.label, group: 'Pages', keywords: row.keywords, run: () => goToPage(row.index) })),
@@ -7141,7 +7149,7 @@ function App() {
           )}
         </aside>
         <aside className={`viewport-navigator${navigatorMinimized ? ' minimized' : ''}`} aria-label="Canvas navigation">
-          <PageControls index={pageIndex} count={pageCount} canAdd={canAddPage(pageCount) && hasInk} addHint={!canAddPage(pageCount) ? 'Page limit reached' : hasInk ? 'Add page after this one' : 'Write something on this page first'} onPrevious={() => goToPage(pageIndex - 1)} onNext={() => goToPage(pageIndex + 1)} onAdd={addPage} onInsertBefore={inputMode === 'desktop' ? insertPageBefore : undefined} onDuplicate={duplicatePage} canDuplicate={canAddPage(pageCount)} duplicateHint={canAddPage(pageCount) ? 'Duplicate page: copy this page right after it' : 'Page limit reached'} onDelete={deletePage} onOverview={() => setPageOverviewOpen(true)} name={pagesRef.current[pageIndex]?.name ?? ''} desktop={inputMode === 'desktop'} />
+          <PageControls index={pageIndex} count={pageCount} canAdd={canAddPage(pageCount) && hasInk} addHint={!canAddPage(pageCount) ? 'Page limit reached' : hasInk ? 'Add page after this one' : 'Write something on this page first'} onPrevious={() => goToPage(pageIndex - 1)} onNext={() => goToPage(pageIndex + 1)} onAdd={addPage} onInsertBefore={inputMode === 'desktop' ? insertPageBefore : undefined} onCopyToDiagram={inputMode === 'desktop' ? () => void copyPageToDiagram(pageIndex) : undefined} onDuplicate={duplicatePage} canDuplicate={canAddPage(pageCount)} duplicateHint={canAddPage(pageCount) ? 'Duplicate page: copy this page right after it' : 'Page limit reached'} onDelete={deletePage} onOverview={() => setPageOverviewOpen(true)} name={pagesRef.current[pageIndex]?.name ?? ''} desktop={inputMode === 'desktop'} />
           {navigatorMinimized ? (
             <button className="navigator-restore" type="button" aria-label="Show workspace map" title="Show workspace map" onClick={() => setNavigatorMinimized(false)}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><rect x="7" y="8.5" width="6" height="5" rx="1"/></svg>
@@ -7337,7 +7345,7 @@ function App() {
           ? { type: selectedConnectorType, reversed: selectedConnectorReversed, routing: selectedConnectorRouting, hasLabel: selectedConnectorLabel, twoWay: selectedConnectorTwoWay, onTwoWay: setSelectedArrowEnds, onEditLabel: () => { if (selectedConnectorId !== null) editConnectorLabel(selectedConnectorId) }, canInsertBox: canInsertBoxNow(), onInsertBox: () => { insertBoxIntoSelectedConnector() }, onChange: changeSelectedConnectorType, onReverse: reverseSelectedConnector, onRouting: changeSelectedConnectorRouting, ...endLabelProps(selectedConnectorId) }
           : null}
       />
-      {pageOverviewOpen && <PageOverview count={pageCount} current={pageIndex} names={pagesRef.current.map((slot) => slot.name ?? '')} onRename={renamePage} onInsertBefore={() => { insertPageBefore(); setPageOverviewOpen(false) }} canInsertBefore={canAddPage(pageCount) && hasInk} insertBeforeHint={!canAddPage(pageCount) ? 'Page limit reached' : hasInk ? `Add a blank page in front of page ${pageIndex + 1}` : 'Write something on this page first'} loadThumbnail={renderPageThumbnail} onGo={(index) => { goToPage(index); setPageOverviewOpen(false) }} onMove={movePageTo} onClose={() => setPageOverviewOpen(false)} />}
+      {pageOverviewOpen && <PageOverview count={pageCount} current={pageIndex} names={pagesRef.current.map((slot) => slot.name ?? '')} onRename={renamePage} onInsertBefore={() => { insertPageBefore(); setPageOverviewOpen(false) }} canInsertBefore={canAddPage(pageCount) && hasInk} insertBeforeHint={!canAddPage(pageCount) ? 'Page limit reached' : hasInk ? `Add a blank page in front of page ${pageIndex + 1}` : 'Write something on this page first'} onCopyToDiagram={(index) => { setPageOverviewOpen(false); void copyPageToDiagram(index) }} loadThumbnail={renderPageThumbnail} onGo={(index) => { goToPage(index); setPageOverviewOpen(false) }} onMove={movePageTo} onClose={() => setPageOverviewOpen(false)} />}
       {deletedPageNumber !== null && <PageUndoBar pageNumber={deletedPageNumber} onUndo={undoDeletePage} />}
       {moveUndoBar !== null && deletedPageNumber === null && <MoveUndoBar message={moveUndoBar.message} onUndo={undoMoveToPage} />}
       {findOpen && <FindBar query={findQuery} onQueryChange={changeFindQuery} count={findCount(findQuery)} index={findIndex} onNext={() => stepFind(1)} onPrevious={() => stepFind(-1)} onClose={closeFind} focusTick={findFocusTick} desktop={inputMode === 'desktop'} replaceOpen={findReplaceOpen} onToggleReplace={() => setFindReplaceOpen((open) => !open)} replacement={findReplacement} onReplacementChange={changeFindReplacement} onReplace={replaceCurrentFind} onReplaceAll={replaceAllFind} />}
