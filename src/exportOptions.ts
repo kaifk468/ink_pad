@@ -49,6 +49,17 @@ export function writeTransparentExport(storage: StorageLike | null | undefined, 
   try { storage?.setItem(TRANSPARENT_EXPORT_KEY, value ? '1' : '0') } catch { /* the choice just is not remembered */ }
 }
 
+export const PDF_PAGE_NUMBERS_KEY = 'inkpad.exportPdfPageNumbers'
+
+/** The remembered "Page numbers" choice of the page PDF; off when nothing is stored or storage is unavailable. */
+export function readPdfPageNumbers(storage: StorageLike | null | undefined): boolean {
+  try { return storage?.getItem(PDF_PAGE_NUMBERS_KEY) === '1' } catch { return false }
+}
+
+export function writePdfPageNumbers(storage: StorageLike | null | undefined, value: boolean): void {
+  try { storage?.setItem(PDF_PAGE_NUMBERS_KEY, value ? '1' : '0') } catch { /* the choice just is not remembered */ }
+}
+
 export const COPY_IMAGE_FAILED = 'Couldn’t copy image — use File > Export instead'
 
 /** The file name a whole-diagram image export downloads as (mirrors the export code in useDocuments: base name, '@2x' for PNG at 2x). */

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { exportFileName } from './exportOptions'
 import { pagesZipFileName } from './pagePngZip'
+import { tallPngFileName } from './pagesTallPng'
 import type { StorageInfo } from './app/useDocuments'
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error' | 'locked'
@@ -29,6 +30,13 @@ type FilePanelProps = {
   /** One zip with page-1.png ... page-N.png at the chosen PNG scale. */
   onExportPagesPng: (scale: 1 | 2) => void
   pagesPngBusy: boolean
+  /** "Page numbers" (n / N and the diagram title) in the page PDF's footer. */
+  pdfPageNumbers: boolean
+  onPdfPageNumbersChange: (value: boolean) => void
+  /** Number of pages; the one-image export is offered from two. */
+  pageCount: number
+  /** One tall PNG with every page stacked, at the chosen PNG scale. */
+  onExportAllPagesPng: (scale: 1 | 2) => void
   /** Export and Copy as PNG leave out the sheet colour and page style. */
   transparent: boolean
   onTransparentChange: (value: boolean) => void
@@ -107,6 +115,10 @@ export function FilePanel(props: FilePanelProps) {
                 <span>Transparent background</span>
                 <input type="checkbox" role="switch" className="export-switch" checked={props.transparent} onChange={(event) => props.onTransparentChange(event.target.checked)} />
               </label>
+              <label className="export-switch-row">
+                <span>Page numbers (PDF)</span>
+                <input type="checkbox" role="switch" className="export-switch" checked={props.pdfPageNumbers} onChange={(event) => props.onPdfPageNumbersChange(event.target.checked)} />
+              </label>
             </div>
             <p className="file-panel-hint">Transparent background also applies to Copy as PNG.</p>
           </section>
@@ -138,6 +150,12 @@ export function FilePanel(props: FilePanelProps) {
                 <span className="export-tile-caption">{props.pagesPngBusy ? 'Rendering pages…' : 'One zip, one picture per page'}</span>
                 <span className="export-tile-file">{pagesZipFileName(props.title)}</span>
               </button>
+              {props.pageCount >= 2 && <button type="button" className="export-tile" disabled={!props.canExport || props.pagesPngBusy} onClick={() => props.onExportAllPagesPng(pngScale)}>
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="8" rx="2" /><rect x="6" y="13.5" width="12" height="8" rx="2" /></svg>
+                <span className="export-tile-label">PNG (all pages, one image)</span>
+                <span className="export-tile-caption">{props.pagesPngBusy ? 'Rendering pages…' : 'Pages stacked top to bottom; very large ones are scaled to fit'}</span>
+                <span className="export-tile-file">{tallPngFileName(props.title)}</span>
+              </button>}
             </div>
             <p className="file-panel-hint">Images are cropped to your drawing. PDF (pages) keeps each whole page at its paper shape.</p>
           </section>
@@ -238,7 +256,9 @@ export function FilePanel(props: FilePanelProps) {
           <button type="button" disabled={!props.canExport} onClick={() => props.onExportPng(2)}>PNG @2x</button>
           <button type="button" disabled={!props.canExport} onClick={props.onExportPagesPdf}>PDF (pages)</button>
           <button type="button" disabled={!props.canExport || props.pagesPngBusy} onClick={() => props.onExportPagesPng(1)}>{props.pagesPngBusy ? 'Rendering…' : 'PNG (each page)'}</button>
+          {props.pageCount >= 2 && <button type="button" disabled={!props.canExport || props.pagesPngBusy} onClick={() => props.onExportAllPagesPng(1)}>PNG (all pages, one image)</button>}
         </div>
+        <label className="file-panel-check"><input type="checkbox" checked={props.pdfPageNumbers} onChange={(event) => props.onPdfPageNumbersChange(event.target.checked)} /> Page numbers in PDF (pages)</label>
         <label className="file-panel-check"><input type="checkbox" checked={props.transparent} onChange={(event) => props.onTransparentChange(event.target.checked)} /> Transparent background</label>
         <p className="file-panel-hint">Images are cropped to your drawing and include the sheet color and page style, unless Transparent background is on (it also applies to Copy as PNG).</p>
 

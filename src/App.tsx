@@ -133,6 +133,7 @@ import { useDocuments } from './app/useDocuments'
 import { newDiagramUsesHandFont, rememberedNewDiagramOptions } from './newDiagramChoice'
 import { SHAPE_RECOGNITION_HOLD_MS, recognizeClosedShapeOnHold, recognizeClosedShapeStroke } from './shapeRecognition'
 import { DEFAULT_ZOOM, INITIAL_ZOOM, MAX_ZOOM, MIN_ZOOM, SHEET_HEIGHT, SHEET_MIN_HEIGHT, SHEET_WIDTH, centerViewportOnPoint, nextSheetHeight, normalizeSheetHeight, sheetBoundsFor, workspaceBoundsFor, clampPointToBounds, clampTranslationToBounds, clampViewportToSheet, clampViewportToStack, rubberBandViewportStack, panViewport, rubberBandViewport, DESK_MARGIN_PX, getCoverScale, getInitialViewport, clipSegmentToBounds, fitViewportToBounds, fitViewportToBoundsInset, fitWidthViewport, DESKTOP_FIT_INSETS, getMinimapGeometry, isPointWithinBounds, minimapToCanvasPoint, type MinimapGeometry, type ViewBounds, type StackSpan, type Viewport, screenToCanvasPoint } from './viewport'
+import { tallPngToastText } from './pagesTallPng'
 import { activeSwitchShift, pageBreakLabel, pageBreakLabelColor, pageIndexAtY, pageOffsetY, pagePillText, sameStackKey, stackBounds, stackSheetPages, stackStride, visibleStackPages, type StackKey } from './pageStack'
 import { itemBottom, sheetHeightForItems } from './sheetGrowth'
 import { chosenSheetSize, effectiveSheetSize, EMPTY_PAGE_SPEC, isFixedPageSize, knownPageSize, pageSizeLabel, pageSpecFor, PAGE_SIZES, samePageSpec, stablePageSpec, standardSheetSize, type PageOrient, type PageSizeWord, type PageSpec } from './pageSize'
@@ -588,7 +589,7 @@ function App() {
     storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine,
     newDiagramIn, createFolder, renameFolder, deleteFolder, releaseFolderTarget, moveDiagram, moveFolder,
     loadForSearch, scheduleAutosave: scheduleAutosaveBase, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram,
-    exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, exportPagesPdf, exportPagesPng, pagesPngBusy, copyPngToClipboard, transparentExport, setTransparentExport, exportToNotebookLm, exportBusy,
+    exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, exportPagesPdf, exportPagesPng, exportAllPagesPng, pagesPngBusy, copyPngToClipboard, transparentExport, setTransparentExport, pdfPageNumbers, setPdfPageNumbers, exportToNotebookLm, exportBusy,
   } = useDocuments({
     getItems: () => strokesRef.current,
     getPageItems: () => pagesRef.current.map((slot, index) => (index === pageIndexRef.current ? strokesRef.current : slot.items)),
@@ -7444,6 +7445,10 @@ function App() {
         onExportNotebookLm={() => void exportToNotebookLm()}
         exportBusy={exportBusy}
         pagesPngBusy={pagesPngBusy}
+        pdfPageNumbers={pdfPageNumbers}
+        onPdfPageNumbersChange={setPdfPageNumbers}
+        pageCount={pageCount}
+        onExportAllPagesPng={(scale) => void exportAllPagesPng(scale).then((result) => { if (inputMode === 'desktop') showToast(tallPngToastText(result.error, result.scaled)) })}
         onExportPagesPng={(scale) => void exportPagesPng(scale).then((error) => { if (inputMode === 'desktop') showToast(exportToastText('PNG', error)) })}
         desktop={inputMode === 'desktop'}
       />}

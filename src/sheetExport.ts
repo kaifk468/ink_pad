@@ -495,6 +495,23 @@ export function svgToPngBlob(svg: string, width: number, height: number, pixelRa
   return svgToImageBlob(svg, width, height, pixelRatio, 'image/png')
 }
 
+/** Browser only: draws SVG text straight into a rectangle of an existing canvas (the tall all-pages PNG), one picture decoded at a time. */
+export async function drawSvgOnto(ctx: CanvasRenderingContext2D, svg: string, x: number, y: number, width: number, height: number): Promise<void> {
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
+  try {
+    const image = new Image()
+    image.decoding = 'async'
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve()
+      image.onerror = () => reject(new Error('Could not render the diagram to an image.'))
+      image.src = url
+    })
+    ctx.drawImage(image, x, y, width, height)
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
 /** Browser only: rasterizes SVG text to a PNG or JPEG blob (JPEG is painted on white first, since it has no transparency). */
 export async function svgToImageBlob(svg: string, width: number, height: number, pixelRatio: number, type: 'image/png' | 'image/jpeg', quality?: number): Promise<Blob> {
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))

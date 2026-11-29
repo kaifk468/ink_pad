@@ -48,6 +48,53 @@ export function pdfPixelRatio(pdfPage: SheetSize, sheet: SheetSize): number {
   return Math.min(wanted, byArea, bySide)
 }
 
+/** Footer text colour on a white page (Transparent background, or a light board). */
+export const PDF_FOOTER_GREY = '#6b7280'
+/** The longest diagram title shown in the footer before it is ellipsised. */
+export const PDF_FOOTER_TITLE_MAX = 48
+
+/** The footer's page counter, "n / N" (1-based). */
+export function pdfFooterCounter(pageIndex: number, pageCount: number): string {
+  return `${pageIndex + 1} / ${pageCount}`
+}
+
+/** The diagram title for the footer: trimmed, whitespace collapsed, ellipsised past PDF_FOOTER_TITLE_MAX characters. */
+export function pdfFooterTitle(title: string): string {
+  const clean = title.replace(/\s+/g, ' ').trim()
+  const chars = Array.from(clean)
+  return chars.length > PDF_FOOTER_TITLE_MAX ? `${chars.slice(0, PDF_FOOTER_TITLE_MAX - 1).join('').trimEnd()}…` : clean
+}
+
+/**
+ * The footer's ink: the board's ink on a dark board, mid grey on white (a light board or Transparent background, where the PDF page is white).
+ * `boardInk` is the palette ink of a dark board, or null for light / transparent.
+ */
+export function pdfFooterInk(boardInk: string | null): string {
+  return boardInk ?? PDF_FOOTER_GREY
+}
+
+const xmlEscape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/**
+ * The footer as SVG text in sheet units, to be put just before the closing </svg> of a full-sheet page picture (so it is drawn
+ * onto the page picture before it is encoded; no PDF font is needed). Title at the left, "n / N" at the right, in the bottom margin.
+ */
+export function pdfFooterMarkup(sheet: SheetSize, pageIndex: number, pageCount: number, title: string, ink: string): string {
+  const fontSize = Math.round(Math.min(18, Math.max(10, sheet.width * 0.0105)) * 10) / 10
+  const inset = Math.round(fontSize * 2.4)
+  const y = Math.round(sheet.height - fontSize * 1.1)
+  const style = `font-family="Helvetica, Arial, sans-serif" font-size="${fontSize}" fill="${ink}"`
+  const name = pdfFooterTitle(title)
+  return `<g class="pdf-footer" opacity="0.9">${name ? `<text x="${inset}" y="${y}" text-anchor="start" ${style}>${xmlEscape(name)}</text>` : ''}<text x="${Math.round(sheet.width - inset)}" y="${y}" text-anchor="end" ${style}>${pdfFooterCounter(pageIndex, pageCount)}</text></g>`
+}
+
+/** Puts the footer into a page picture's SVG; with `markup` empty the SVG is returned untouched. */
+export function withPdfFooter(svg: string, markup: string): string {
+  if (!markup) return svg
+  const end = svg.lastIndexOf('</svg>')
+  return end < 0 ? svg : `${svg.slice(0, end)}${markup}${svg.slice(end)}`
+}
+
 /** The picture's pixel size for a ratio. */
 export function pdfPixelSize(sheet: SheetSize, ratio: number): SheetSize {
   return { width: Math.max(1, Math.round(sheet.width * ratio)), height: Math.max(1, Math.round(sheet.height * ratio)) }
