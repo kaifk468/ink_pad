@@ -993,3 +993,71 @@ Round 13 ended without writing this section; recorded from the commits (6bb2c97.
 - Pages focus: the round 13 / 14 page plan is complete (sizes, picker, scaling, page PDF, scroll layout). Remaining page ideas stay "idea": #362 stack minimap, #364 insert page before, #366 whole scroll as one PNG, #367 page numbers in the page PDF, #368 drag across a page break.
 - Decisions taken while building: the active page copy of the sheet also sits in the stack layer (no gap during a switch); a pen / mouse press pins the pressed page until the next real view change (palm-on-glass retries must not move undo to another page); Fit width may zoom below the standard page's cover limit until the next zoom-in reaches it; lane fit also applies to Ctrl+D duplicate, templates and Mermaid / Excalidraw imports (they share the paste path); a folder backup keeps full folder paths and does not update "Last backup"; a backup now flushes the open diagram first and lists diagrams with changes not yet on Drive as failed.
 - Known / not done: right-click does not switch pages in scroll layout (context menu acts on the active page); neighbour pages that scroll into view stay blank until the gesture settles (same as the active page's edges today); badges appear after a diagram's next save; Alt cannot be held with keyboard Ctrl+V (Ctrl+Alt+V is paste style), so the paste Alt-skip works from the right-click Paste.
+
+## Round 15 — 2026-11-29 (branch desktop-20x) — back to the normal mix, page follow-ups first
+
+The round 13 / 14 page plan is done (sizes, picker, scaling, page PDF, vertical scroll), so this round returns to the normal mix as the round prompt says. Page follow-ups still lead because they finish journeys the scroll layout opened (round 14 known issues and idea rows).
+
+### User journeys walked (friction found, on top of round 14)
+1. Adding a cover or a "Requirements" page in front of an existing page: only "add after" exists; the new page then has to be dragged in the overview.
+2. A 12-page study notebook: getting to page 9 means the strip arrows or the overview; the palette cannot jump to a page by number or name.
+3. Scroll layout on the laptop: right-clicking a box on the page below opens the context menu for the active page (round 14 known issue), so "Duplicate" or "Delete" acts on nothing or on the wrong page.
+4. Scroll layout: renaming a page means opening the overview; the page label above each page is right there.
+5. Printing A4 notes as the page PDF: the printed pages have no page numbers, so a dropped stack cannot be put back in order.
+6. Sharing scroll notes in a chat: PNG (each page) gives a zip; most chat apps want one image.
+7. Lanes canvas: four lanes look alike at a glance; the lane borders are thin; renaming a lane means opening the menu.
+8. Data safety: the last-backup line is inside the Storage panel, which nobody opens unless something is wrong; a library that has never been backed up shows nothing anywhere.
+9. Interview prep on the tablet: every mock interview starts on a blank page and the user writes the same four page headings (Requirements, API and data, High-level design, Deep dive) by hand; the single-page "Interview board" template exists but puts everything on one page.
+10. Checked and already covered (no work): Alt while dragging skips guides and grid (desktopInput snappingSuspended), size readout while resizing (sizeReadoutRef), laser pointer exists.
+
+### Candidates (problem · who/how often · benefit · risk · size · decision)
+| # | Idea | User problem | Who / how often | Benefit | Risk | Size | Decision |
+|---|---|---|---|---|---|---|---|
+| 375 | Insert page before this one (was #364): palette, page overview, desktop right-click on the page chip | Cover / first pages need drag | note takers, sometimes | medium | low | S | **picked** |
+| 376 | Go to page: palette rows "Go to page n · name" for every page, numbers and names searchable | Jumping in long notebooks | everyone with many pages, often | medium | low | S | **picked** |
+| 377 | Right-click / long-press context menu on another visible page in scroll layout switches to that page first (round 14 known issue) | Context menu acts on the wrong page | scroll users on desktop, often | medium (correctness) | low-medium (pointer path) | S | **picked** |
+| 378 | Page numbers (and diagram title) footer option in the page PDF (was #367) | Printed stacks lose order | print users | medium | low | S | **picked** |
+| 379 | Export the whole diagram as one tall PNG, pages stacked with a gap (was #366) | One image for chat | scroll users, sometimes | medium | medium (huge canvas: cap and scale down) | M | **picked** |
+| 380 | Backup reminder in the hamburger menu: line + dot when the last backup of this storage is older than 14 days or missing, "Back up now" / "Later" (7-day snooze) (was #372) | Backups are forgotten | everyone with Drive data | high (safety) | low | S | **picked** |
+| 381 | Per-lane tints (was #308): optional alternating faint lane bands, board-aware, saved as lanes `tint` | Lanes look alike | lanes users | low-medium | medium (new saved field) | S-M | **picked** |
+| 382 | Rename by double-click on the canvas (desktop): page labels in scroll layout and lane headers (was #309) | Renaming hides in menus | desktop, sometimes | medium | low (DOM labels, desktop only) | S | **picked** |
+| 383 | Interview notebook starter: the new-diagram chooser can start a 4-page diagram with named pages (Requirements, API and data, High-level design, Deep dive) and a heading on each | Same headings written every mock interview | interview prep, often | medium-high | low (ordinary items, named pages) | M | **picked** |
+| 384 | Study notebook starter (A4 portrait, scroll layout, Lined, page 1 named "Contents") | Starting long notes | students | low-medium | low | S | **picked** (with #383, same chooser row) |
+| 385 | Minimap of the whole stack (was #362) | Overview of all pages in scroll | scroll users | medium | medium (minimap geometry) | M | idea (overview + go-to-page cover it) |
+| 386 | Drag a selection across a page break moves it to that page (was #368) | Moving content between pages | sometimes | medium | high | M | idea |
+| 387 | Neighbour pages drawn during a pan, not only after it settles | Blank strips while panning in scroll | tablet scroll users | medium | high (pen frame cost) | M | skipped this round: pen performance rule; needs the saved-picture-margin experiment first |
+| 388 | Arrowhead kinds per end (was #251) | Sequence / ER ends | LLD users, sometimes | medium | medium-high | M | idea (next mix round) |
+| 389 | Obstacle-avoiding connector routing (#318) | Busy diagrams | often | high | high | L | idea |
+| 390 | Tidy my diagram (#319) | Messy boards | sometimes | medium | medium | M | idea |
+| 391 | Custom sheet colour (#355) | Personal paper | rare | low | low | S | idea |
+| 392 | Restore preview with thumbnails (#350) | Choosing what to restore | rare | low | medium | M | idea |
+| 393 | Automatic backup to a device folder (#348) | Forgetting | everyone | medium | medium | M | idea (reminder first, this round) |
+| 394 | Library badge computed on open, not only after the next save (round 14 known issue) | Old diagrams show no badge | sometimes | low | low | S | idea |
+| 395 | Scribble to erase (#374) | Faster erase | tablet | medium | high (pen code) | M | idea |
+| 396 | Insert table (#256) | Comparison tables in design notes | sometimes | medium | medium-high | L | idea |
+| 397 | Images on the canvas (#253) | Screenshots in notes | sometimes | medium | high (new kind, Drive size) | L | idea |
+| 398 | Version history per diagram (#255) | Undo after closing | rare | medium | high | L | idea |
+| 399 | Page number in the PNG (each page) file names already; stamp a footer too | Ordered images | rare | low | low | S | skipped: file names carry the number |
+| 400 | Present mode continuous scroll (#365) | Presenting a scroll | rare | low | medium | M | skipped (one page at a time stays) |
+| 401 | Lane header editing on the tablet by pen tap | Renaming on tablet | tablet lanes users | low | medium (pen taps over the header would fight writing) | S | skipped: tablet keeps the menu field |
+| 402 | Per-page sheet tint (#371) | Section colours | rare | low | medium | M | idea |
+
+### Decisions (Kaif can reverse any of these)
+- Go to page lives in the command palette (one row per page) rather than a new dialog; the page strip and overview stay the other ways.
+- Rename on the canvas is desktop (mouse double-click) only; on the tablet a pen tap on a label must never take a stroke away, so the overview / menu stay the tablet way.
+- The tall PNG is capped (longest side 16384 px and 40 million pixels); past the cap it is scaled down and the dialog says so.
+- The backup reminder never uploads or backs up by itself: it only offers the existing backup action. Snooze is per device and per storage (localStorage, try/catch).
+- Lane tints are saved as an optional lanes field `tint: true` (missing = no tint, as today); a non-boolean value marks the parse lossy and is dropped on write like other invalid lane fields. Tints are drawn on the cheap sheet CSS layer, not per stroke.
+- Notebook starters create ordinary named pages and ordinary text items (no new item kind); a starter is one row in the new-diagram chooser and is not remembered as the default choice.
+
+### Acceptance criteria (picked items)
+375. The user can add a page in front of the current one from the palette ("Insert page before this one"), from the page overview and (desktop) from the page chip's right-click menu, and sees the new blank page shown, the old page now numbered one higher, names and undo histories kept; it is disabled at 50 pages.
+376. Typing "page 7" or a page's name in the palette lists "Go to page 7 · Name"; choosing it shows that page (in scroll layout it scrolls there).
+377. In scroll layout, right-clicking (or long-pressing with a finger, if that opens the menu today) on an item on another visible page makes that page active first, then the menu acts on what was pressed; the view does not jump.
+378. The export dialog's "PDF (pages)" has a "Page numbers" switch (remembered on the device); on, each PDF page has "n / N" (and the diagram title) small in the bottom margin, in the board's ink colour or grey on white; off, the PDF is as before.
+379. For a diagram with two or more pages the export dialog offers "PNG (all pages, one image)": pages stacked top to bottom with a gap, board background (or Transparent), the same scale choices; very large results are scaled down and the dialog says "scaled to fit".
+380. When this storage has diagrams and the last backup is older than 14 days (or there is none), the hamburger menu (desktop sheet and tablet menu) shows a small notice "Last backup 15 days ago" / "Never backed up" with "Back up now" (opens the existing backup) and "Later" (hides it for 7 days on this device), and the menu button shows a dot; nothing is uploaded or backed up by itself.
+381. On a Lanes canvas the Lanes controls have a "Tint lanes" switch; on, every other lane gets a faint band that reads on light, dark and both chalk boards, also in the minimap and PNG / SVG exports; old lanes diagrams look as before; reload keeps it.
+382. Desktop: double-clicking the "Page n · name" label in scroll layout, or a lane header on a Lanes canvas, opens a small inline name field; Enter saves, Escape cancels; the name autosaves; tablet behaviour unchanged.
+383. The new-diagram chooser has a "Notebook" row with "Interview (4 pages)" and "Study notes (A4, scroll)"; choosing one creates a diagram with the named pages and a heading on each, using the chosen board; it is not remembered as the default for Ctrl+N.
+384. (with 383) "Study notes" creates an A4 portrait, Lined, vertical scroll diagram whose first page is named "Contents".
