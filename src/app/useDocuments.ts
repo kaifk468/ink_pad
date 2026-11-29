@@ -38,6 +38,7 @@ import { writeZip } from '../zipStore'
 import { COPY_IMAGE_FAILED, exportBaseName, isSelectionExport, itemsForExport, readPdfPageNumbers, readTransparentExport, usesExcalifont, writePdfPageNumbers, writeTransparentExport } from '../exportOptions'
 import { loadExcalifontCss } from '../fontEmbed'
 import { readLastPage } from '../pages'
+import { createIndexedDbVersionStore, createVersionKeeper, versionCopyTitle, type VersionKeeper, type VersionMeta } from '../versionHistory'
 import { acquireTabLock, createIndexedDbSafetyStore, createLocalStorageEmergency, createLocalStoragePointer, createSafetyKeeper, type RestoredCopy, type SafetyKeeper } from '../safetyCopy'
 
 /**
@@ -258,6 +259,17 @@ export function useDocuments(host: DocumentHost) {
     keeperRef.current.hold()
   }
   const keeper = keeperRef.current
+  /** Local version history (versionHistory.ts): best effort, written after a save has resolved and never while the pen is down. */
+  const versionsRef = useRef<VersionKeeper | null>(null)
+  if (!versionsRef.current) {
+    versionsRef.current = createVersionKeeper({
+      store: createIndexedDbVersionStore(),
+      now: () => Date.now(),
+      schedule: (work) => { window.setTimeout(work, 1500) },
+      isInputActive: () => hostRef.current.isInputActive(),
+    })
+  }
+  const versions = versionsRef.current
   /** A diagram came back from the safety copy at startup; the storage's own copy must not replace it. */
   const restoredRef = useRef(false)
 
@@ -378,6 +390,8 @@ export function useDocuments(host: DocumentHost) {
       docMetaRef.current = { title: saved.title, createdAt: saved.createdAt }
       savedSignatureRef.current = signature
       void keeper.markSynced(signature, previousId, newId)
+      if (previousId && previousId !== newId) void versions.rekey(backend.kind, previousId, newId)
+      versions.saved(backend.kind, newId, () => stringifyDocument(saved))
       if (previousId && previousId !== newId) {
         // A device-folder file was renamed, so its id changed: the star follows it and the old picture is dropped (a new one is made when the Library opens).
         changeLocalStars((ids) => moveStarred(ids, previousId, newId))
@@ -436,6 +450,7 @@ export function useDocuments(host: DocumentHost) {
     pendingFolderRef.current = null
     forceSaveRef.current = false
     hostRef.current.loadDocument(loaded, id ? readLastPage(id) : 0, atPageTop)
+    versions.opened(backendRef.current.kind, id, () => stringifyDocument(loaded))
     docIdRef.current = id
     docMetaRef.current = { title: loaded.title, createdAt: loaded.createdAt }
     savedSignatureRef.current = id ? currentSignature() : null
@@ -676,6 +691,34 @@ export function useDocuments(host: DocumentHost) {
     })
     void refreshLibrary()
     return outcome
+  }
+
+  /**
+   * "Open as a copy" of a stored version: a new diagram in the same storage and folder, titled "<title> (version 29 Nov 10:32)", then opened.
+   * The original diagram is never written. Returns an error text, or whether the version was only partly readable.
+   */
+  const openVersionAsCopy = async (version: VersionMeta): Promise<{ error: string } | { lossy: boolean }> => {
+    try {
+      const text = await versions.text(version.id)
+      if (text === null) return { error: 'That version is no longer on this device.' }
+      const parsed = parseDocument(text)
+      if (!parsed.ok) return { error: 'That version could not be read.' }
+      await persistNow()
+      const now = new Date().toISOString()
+      const copy: InkPadDocument = { ...parsed.document, title: versionCopyTitle(docMetaRef.current.title || parsed.document.title, version.savedAt), createdAt: now, updatedAt: now }
+      const lossy = isLossyParse(parsed.document) || Boolean(parsed.droppedItems)
+      const folderId = library.find((entry) => entry.id === docIdRef.current)?.folderId ?? null
+      let newId = ''
+      const body = async () => { newId = await backendRef.current.save(null, copy, folderId) }
+      const run = saveChainRef.current.then(body, body)
+      saveChainRef.current = run.then(() => undefined, () => undefined)
+      await run
+      await refreshLibrary()
+      await openStoredDiagram(newId)
+      return { lossy }
+    } catch (error) {
+      return { error: errorText(error, 'Could not open that version as a copy.') }
+    }
   }
 
   /**
@@ -1509,6 +1552,7 @@ export function useDocuments(host: DocumentHost) {
     storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine, backupReminderNotice, snoozeBackupNotice,
     newDiagramIn, createFolder, renameFolder, deleteFolder, releaseFolderTarget, moveDiagram, moveFolder,
     scheduleAutosave, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram,
+    versionsApi: { list: (docId: string) => versions.list(backendRef.current.kind, docId), openAsCopy: openVersionAsCopy },
     exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, exportPagesPdf, exportPagesPng, exportAllPagesPng, pagesPngBusy, copyPngToClipboard, transparentExport, setTransparentExport, pdfPageNumbers, setPdfPageNumbers, exportToNotebookLm, exportBusy,
   }
 }

@@ -116,6 +116,7 @@ import { addUserTemplate, loadUserTemplates, newTemplateId, removeUserTemplate, 
 import { statusLabel } from './FilePanel'
 import { StoragePanel } from './StoragePanel'
 import { BackupDialog, type BackupDialogMode } from './app/BackupDialog'
+import { VersionsDialog } from './app/VersionsDialog'
 import { ChromeTooltip } from './app/ChromeTooltip'
 import { CLASS_BOX_DEFAULT_STROKE_WIDTH, EMPTY_CLASS_BOX, createClassBox, fitClassBoxBounds, isEmptyClassBox, normalizeClassBoxContent, sameClassBoxContent } from './classBoxLayout'
 import { buildEditedLabel, prepareEditorFit } from './textFit'
@@ -586,7 +587,7 @@ function App() {
 
   const {
     filePanelOpen, setFilePanelOpen, refreshLibrary, refreshLibraryIfStale, thumbnails, captureThumbnail, renderPageThumbnail, starredIds, toggleStar, docTitle, saveStatus, autosavePending, fileNotice, setFileNotice, library, folders, currentDocId,
-    storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, lastBackupLine, backupReminderNotice, snoozeBackupNotice,
+    storage, driveProfile, storagePanelOpen, setStoragePanelOpen, chooseDeviceFolder, reconnectDeviceFolder, connectDrive, useBrowserStorage, copyBrowserToDevice, backupApi, versionsApi, lastBackupLine, backupReminderNotice, snoozeBackupNotice,
     newDiagramIn, createFolder, renameFolder, deleteFolder, releaseFolderTarget, moveDiagram, moveFolder,
     loadForSearch, scheduleAutosave: scheduleAutosaveBase, saveNow, newDiagram, openStoredDiagram, deleteStoredDiagram, renameDiagram, renameStoredDiagram, copyStoredDiagram,
     exportDocumentFile, importDocumentFile, exportSvgFile, exportPngFile, exportPagesPdf, exportPagesPng, exportAllPagesPng, pagesPngBusy, copyPngToClipboard, transparentExport, setTransparentExport, pdfPageNumbers, setPdfPageNumbers, exportToNotebookLm, exportBusy,
@@ -916,6 +917,7 @@ function App() {
 
   const [pageOverviewOpen, setPageOverviewOpen] = useState(false)
   const [backupDialog, setBackupDialog] = useState<BackupDialogMode | null>(null)
+  const [versionsOpen, setVersionsOpen] = useState(false) // #405
   const [backupFolder, setBackupFolder] = useState<{ id: string; name: string } | null>(null) // #349: a one-folder backup
   const libraryFolderRef = useRef<string | null>(null)
   const [storageFolderId, setStorageFolderId] = useState<string | null>(null)
@@ -6536,6 +6538,7 @@ function App() {
     { id: 'export:outline-download', label: 'Download outline (.md)', group: 'Export', keywords: 'markdown text summary file', run: downloadOutline },
     { id: 'library:new', label: 'New diagram…', group: 'Diagrams', keywords: 'new create blank start fresh diagram page board chooser', run: () => { if (!libraryOpen) toggleLibrary() } },
     { id: 'library:open', label: 'Open library', group: 'Diagrams', keywords: 'library folders diagrams files browse home recent', run: () => { if (!libraryOpen) toggleLibrary() } },
+    { id: 'storage:versions', label: 'Versions…', group: 'Diagram', keywords: 'history versions earlier older restore recover copy', run: () => setVersionsOpen(true) },
     { id: 'storage:backup', label: 'Back up library', group: 'Export', keywords: 'backup save everything folders diagrams zip download safety copy', run: () => { if (!backupApi.isBusy()) { setBackupFolder(null); setBackupDialog('backup-download') } } },
     { id: 'storage:restore', label: 'Restore from backup', group: 'Export', keywords: 'restore backup import library rebuild recover inkpadbackup', run: () => { if (!backupApi.isBusy()) setBackupDialog('restore-file') } },
     { id: 'export:notebooklm', label: 'Export for NotebookLM', group: 'Export', keywords: 'notebook lm google', run: () => void exportToNotebookLm() },
@@ -6694,7 +6697,7 @@ function App() {
     goToFindMatch(matches[next])
   }
   // A panel, dialog or text editor is open: shortcuts and Desktop paste leave the canvas alone.
-  const overlayOpen = (): boolean => paletteOpenRef.current || shortcutHelpOpen || templateChooserOpen || logoDialogOpen || mermaidOpen || pageOverviewOpen || filePanelOpen || storagePanelOpen || libraryOpen || performanceDiagnosticsOpen || backupDialog !== null || Boolean(textEditor) || textEditorRef.current !== null || Boolean(classBoxEditor)
+  const overlayOpen = (): boolean => paletteOpenRef.current || shortcutHelpOpen || templateChooserOpen || logoDialogOpen || mermaidOpen || pageOverviewOpen || filePanelOpen || storagePanelOpen || libraryOpen || performanceDiagnosticsOpen || backupDialog !== null || Boolean(textEditor) || textEditorRef.current !== null || Boolean(classBoxEditor) || versionsOpen
   const editingBlocksCanvas = (): boolean => overlayOpen() || Boolean(codeEditor && liveCodeEditor())
   const canvasGestureActive = (): boolean => activePointerRef.current !== null || activeConnectorRef.current !== null || activeDragRef.current !== null || activeResizeRef.current !== null || activeRotateRef.current !== null || activeEndpointRef.current !== null || activeDividerRef.current !== null || activeLassoRef.current !== null || lassoDragRef.current !== null || textTapRef.current !== null || classTapRef.current !== null || activeObjectEraserRef.current !== null || minimapDragPointerRef.current !== null || umlToolboxDragRef.current !== null || mousePanRef.current !== null || activeQuickRef.current !== null
   // Shared by the keyboard commands and the Desktop paste event: an overlay or editor, an open context menu, any canvas gesture or marquee, or fingers down.
@@ -7223,6 +7226,7 @@ function App() {
           onOpenLibrary={toggleLibrary}
           storage={storage}
           onOpenStorage={() => setStoragePanelOpen(true)}
+          onOpenVersions={() => setVersionsOpen(true)}
           backupReminder={backupReminderNotice ? { text: backupReminderNotice.text, onBackUp: () => { if (!backupApi.isBusy()) { setBackupFolder(null); setBackupDialog('backup-download') } }, onLater: snoozeBackupNotice } : null}
           diagnostics={{ enabled: PERFORMANCE_DIAGNOSTICS_ENABLED, open: performanceDiagnosticsOpen, onToggle: () => setPerformanceDiagnosticsOpen((open) => !open), onFillTestInk: fillTestInk, onRemoveTestInk: removeTestInk }}
         />
@@ -7406,6 +7410,7 @@ function App() {
         openFolder={folders.find((folder) => folder.id === storageFolderId) ?? null}
         onOpenBackup={(mode, folder) => { if (!backupApi.isBusy()) { setBackupFolder(folder ?? null); setBackupDialog(mode) } }}
       />}
+      {versionsOpen && <VersionsDialog api={versionsApi} docId={currentDocId} onClose={() => setVersionsOpen(false)} />}
       {backupDialog && <BackupDialog key={`${backupDialog}:${backupFolder?.id ?? ''}`} mode={backupDialog} api={backupApi} folder={backupFolder ?? undefined} onClose={() => { setBackupDialog(null); setBackupFolder(null) }} />}
       {libraryOpen && <HomeScreen
         loadForSearch={loadForSearch}

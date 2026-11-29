@@ -85,6 +85,8 @@ export type TopLeftBarProps = {
   onOpenLibrary: () => void
   storage: StorageInfo
   onOpenStorage: () => void
+  /** Round 16 (#405): opens the Versions dialog of the open diagram. */
+  onOpenVersions?: () => void
   /** Round 15: the backup reminder (null = none). "Back up now" opens the existing backup dialog; "Later" snoozes it 7 days. */
   backupReminder?: { text: string; onBackUp: () => void; onLater: () => void } | null
   diagnostics: { enabled: boolean; open: boolean; onToggle: () => void; onFillTestInk: (targetPoints: number) => void; onRemoveTestInk: () => void }
@@ -225,6 +227,11 @@ export function TopLeftBar(props: TopLeftBarProps) {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 8.5a4.75 4.75 0 0 1 .5 9.5z"/></svg>
             <span className="menu-row-label">Storage</span><span className="menu-row-hint">{props.storage.locked ? 'Sign in needed' : props.storage.kind === 'drive' ? 'Google Drive' : props.storage.kind === 'device' ? 'Device folder' : 'This browser'}</span>
           </button>
+
+          {props.onOpenVersions && <button className="menu-row versions-row-button" type="button" aria-haspopup="dialog" onClick={() => { props.onOpenVersions?.(); setMenuOpen(false) }}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+            <span className="menu-row-label">Versions…</span><span className="menu-row-hint">Earlier copies</span>
+          </button>}
 
           <div className="menu-divider" role="separator" />
           <MenuSection id="board" variant="menu" title="Board" summary={boardSummary(picker)} open={sections.state.board} onToggle={() => sections.toggle('board')}>

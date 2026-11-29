@@ -1102,6 +1102,17 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .home-new-starter { min-height: 44px; padding: 0 14px; border: 1px solid var(--ip-line, #c9ced8); border-radius: 10px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; touch-action: manipulation; }
 .home-new-starter:hover { background: rgba(120, 130, 160, .12); }
 
+/* Versions dialog (#405) */
+.versions-dialog .versions-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 52vh; overflow: auto; display: grid; gap: 4px; }
+.versions-dialog .versions-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; padding: 6px 4px; border-bottom: 1px solid rgba(120, 124, 133, .25); }
+.versions-dialog .versions-text { display: grid; gap: 2px; min-width: 0; font-size: 14px; }
+.versions-dialog .versions-detail { font-size: 12px; color: #777c85; }
+.versions-dialog .versions-open { flex: none; min-height: 44px; min-width: 44px; padding: 0 14px; }
+.versions-dialog .versions-message, .versions-dialog .versions-empty { margin-top: 10px; }
+.app-shell[data-input-mode="desktop"] .versions-dialog .versions-row { min-height: 40px; }
+.app-shell[data-input-mode="desktop"] .versions-dialog .versions-open { min-height: 36px; border-radius: var(--ip-radius-control); }
+.app-shell[data-input-mode="desktop"] .versions-dialog .versions-detail { color: var(--ip-muted); }
+
 /* Desktop navigation sheet (docs/ui-design-brief.md section 8). Tablet keeps the .menu-panel dropdown above. */
 .app-shell[data-input-mode="desktop"] .ms-sheet { position: fixed; z-index: 6; left: 16px; top: 72px; bottom: 90px; display: flex; flex-direction: column; width: 320px; max-width: calc(100vw - 32px); box-sizing: border-box; overflow: hidden; border: 1px solid var(--ip-line); border-radius: var(--ip-radius-sheet); background: var(--ip-surface); color: var(--ip-text); box-shadow: var(--ip-shadow-3); animation: ms-in var(--ip-dur-sheet) var(--ip-ease-out) both; }
 @keyframes ms-in { from { opacity: 0; transform: translateX(var(--ip-slide-x, -16px)); } to { opacity: 1; transform: none; } }
@@ -1185,3 +1196,4 @@ button:focus-visible { outline: 2px solid #6275e2; outline-offset: 2px; }
 .app-shell[data-input-mode="desktop"] .export-more[open] > summary::before { transform: rotate(45deg); }
 .app-shell[data-input-mode="desktop"] .export-more > summary:focus-visible { outline: 2px solid var(--ip-accent, #2b4fd8); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .app-shell[data-input-mode="desktop"] .export-more > summary::before { transition: none; } }
+
