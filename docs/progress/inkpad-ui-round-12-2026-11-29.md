@@ -10,7 +10,7 @@ docs/ui-shots/2026-11-29-r12/before-export-clean-1024x700.png vs docs/ui-shots/2
 
 ## 3. Device checklist
 - Laptop: open Export in a small window (about 1024x700): everything visible, Esc closes, Tab shows focus rings. Open "Text and other apps": it scrolls inside the dialog.
-- Laptop: Backup, then Restore with a real backup file: check the preview/plan step and done step (not captured headless).
+- Laptop: Backup, then Restore with a real backup file: check the new restore tree (feature round 16, merged after this styling) sits well inside the restyled dialog, plus the done step.
 - Tablet: open Export and Backup; confirm they look exactly as before.
 
 ## 4. Held back
@@ -23,4 +23,4 @@ docs/ui-shots/2026-11-29-r12/before-export-clean-1024x700.png vs docs/ui-shots/2
 - Floating chrome stays light on dark boards (unchanged). Say if you want dark chrome.
 
 ## Checks run
-npm test 2303 pass / 0 fail; npm run build ok; headless captures 1440x900 and 1024x700 with no console errors or page scroll. Short run: build by a Sonnet agent, visual review by the orchestrator from screenshots; no separate first-time-user pass this round. No real-device check.
+npm test 2303 pass / 0 fail before merge; after merging feature round 16: 2364 pass / 0 fail, build ok. Headless captures 1440x900 and 1024x700, no console errors or page scroll. Build by a Sonnet agent, visual review by orchestrator from screenshots; no first-time-user pass this round. No real-device check.
