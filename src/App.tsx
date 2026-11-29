@@ -600,6 +600,7 @@ function App() {
     isInputActive: () => activeStrokeRef.current !== null || activePointerRef.current !== null || liveCodeEditor(),
     loadDocument: (loaded, startPage) => {
       resetInteractionState()
+      setInlineRename(null)
       dismissDeletedPage()
       // Every page is cloned as plain data; the page to open on (the one you left, remembered on this device) becomes the live one.
       const loadedNames = normalizePageNames(loaded.pageNames, 1 + (loaded.pages?.length ?? 0))
@@ -830,7 +831,9 @@ function App() {
       return
     }
     if (textEditorRef.current) commitTextEditor()
+    if (codeEditorRef.current) commitCodeEditor()
     dismissDeletedPage()
+    dismissMoveUndo()
     stashCurrentPage()
     resetInteractionState()
     pagesRef.current = insertPageAfter(pagesRef.current, pageIndexRef.current, { items: [], history: null })
@@ -847,7 +850,9 @@ function App() {
       return
     }
     if (textEditorRef.current) commitTextEditor()
+    if (codeEditorRef.current) commitCodeEditor()
     dismissDeletedPage()
+    dismissMoveUndo()
     stashCurrentPage()
     resetInteractionState()
     const at = pageIndexRef.current
@@ -864,7 +869,9 @@ function App() {
       return
     }
     if (textEditorRef.current) commitTextEditor()
+    if (codeEditorRef.current) commitCodeEditor()
     dismissDeletedPage()
+    dismissMoveUndo()
     stashCurrentPage()
     resetInteractionState()
     const copy = duplicatePageItems(strokesRef.current, { stroke: nextStrokeIdRef.current, rectangle: nextRectangleIdRef.current, connector: nextConnectorIdRef.current, text: nextTextIdRef.current })
@@ -3766,6 +3773,7 @@ function App() {
 
   const applyViewport = (viewport: Viewport, gesture = false) => {
     pinnedStackPageRef.current = null
+    setInlineRename(null) // the rename field sits at a screen position: a moved view would leave it over the wrong label
     if (textEditorRef.current) commitTextEditor()
     cancelSpringBack()
     const canvas = canvasRef.current
@@ -6180,8 +6188,13 @@ function App() {
     const rect = event.currentTarget.getBoundingClientRect()
     // Scroll layout (#377): a right-click on another visible page makes that page active first (same switch as a left press, the view does not jump), then the menu acts on what is under the pointer.
     if (scrollLayoutOn()) {
+      finishSpringBackNow()
       const pressedPage = pageIndexAtY(screenToCanvasPoint({ x: event.clientX - rect.left, y: event.clientY - rect.top, pressure: 1 }, viewportRef.current).y, pageIndexRef.current, pagesRef.current.length, sheetHeightRef.current, stackStrideNow())
-      if (pressedPage !== pageIndexRef.current && !stackSwitchBlocked()) switchStackPage(pressedPage, false)
+      if (pressedPage !== pageIndexRef.current && !stackSwitchBlocked()) {
+        switchStackPage(pressedPage, false)
+        if (stackRetryRef.current !== null) { window.clearTimeout(stackRetryRef.current); stackRetryRef.current = null }
+        pinnedStackPageRef.current = pageIndexRef.current
+      }
     }
     const point = screenToCanvasPoint({ x: event.clientX - rect.left, y: event.clientY - rect.top, pressure: 1 }, viewportRef.current)
     const routed = routeConnectors(strokesRef.current)

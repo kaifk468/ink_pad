@@ -60,7 +60,7 @@ export function pdfFooterCounter(pageIndex: number, pageCount: number): string {
 
 /** The diagram title for the footer: trimmed, whitespace collapsed, ellipsised past PDF_FOOTER_TITLE_MAX characters. */
 export function pdfFooterTitle(title: string): string {
-  const clean = title.replace(/\s+/g, ' ').trim()
+  const clean = title.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '').replace(/\s+/g, ' ').trim()
   const chars = Array.from(clean)
   return chars.length > PDF_FOOTER_TITLE_MAX ? `${chars.slice(0, PDF_FOOTER_TITLE_MAX - 1).join('').trimEnd()}…` : clean
 }

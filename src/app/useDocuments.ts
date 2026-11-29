@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { NewDiagramOptions } from '../newDiagramChoice'
 import type { CanvasItem } from '../canvasModel'
 import { DEFAULT_DOCUMENT_TITLE, cleanTitle, createDocument, documentFileName, isLossyParse, parseDocument, sameSignature, stringifyDocument, type DocumentLanes, type DocumentPageBackground, type DocumentPageSpacing, type DocumentSignature, type DocumentPageTemplate, type InkPadDocument } from '../documentFormat'
@@ -1012,6 +1012,7 @@ export function useDocuments(host: DocumentHost) {
     pagesPngRunningRef.current = true
     setPagesPngBusy(true)
     try {
+      await persistNow().catch(() => undefined) // save the open diagram first: a big export can run the tab out of memory
       await ensureTechLogosFor(snapshot.flat())
       const transparent = transparentExportRef.current
       const fontCss = usesExcalifont(snapshot.flat()) ? await loadExcalifontCss().catch(() => undefined) : undefined
@@ -1053,26 +1054,48 @@ export function useDocuments(host: DocumentHost) {
     setPagesPngBusy(true)
     let scaled = false
     try {
+      await persistNow().catch(() => undefined) // save the open diagram first: a big export can run the tab out of memory
       await ensureTechLogosFor(snapshot.flat())
       const transparent = transparentExportRef.current
       const fontCss = usesExcalifont(snapshot.flat()) ? await loadExcalifontCss().catch(() => undefined) : undefined
       const sheet = currentSheet()
-      const layout = tallPngLayout(sheet, pageCount, tallPngGap(sheet), scale)
-      scaled = layout.scaled
-      const canvas = document.createElement('canvas')
-      canvas.width = layout.width
-      canvas.height = layout.height
-      const ctx = canvas.getContext('2d')
-      if (!ctx) throw new Error('Canvas is not available.')
-      for (let index = 0; index < pageCount; index += 1) {
-        setFileNotice(tallPngProgressText(index, pageCount))
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 0)) // let pen input and the UI breathe between pages
-        const exported = getImageExport(index, { fullSheet: true, transparent, items: snapshot[index], ...(fontCss ? { fontCss } : {}) })
-        if (!exported) continue
-        await drawSvgOnto(ctx, exported.svg, 0, layout.tops[index], layout.pageWidth, layout.pageHeight)
+      const page = hostRef.current.getPage()
+      const palette = boardPalette(transparent ? undefined : page.board)
+      const gapFill = transparent ? null : palette.theme === 'light' ? PAGE_BACKGROUND_COLORS[page.background] : palette.sheet
+      const drawAll = async (requested: number) => {
+        const layout = tallPngLayout(sheet, pageCount, tallPngGap(sheet), requested)
+        const canvas = document.createElement('canvas')
+        try {
+          canvas.width = layout.width
+          canvas.height = layout.height
+          const ctx = canvas.getContext('2d')
+          if (!ctx) throw new Error('Canvas is not available.')
+          if (gapFill) { ctx.fillStyle = gapFill; ctx.fillRect(0, 0, layout.width, layout.height) } // the gaps between pages follow the board
+          for (let index = 0; index < pageCount; index += 1) {
+            setFileNotice(tallPngProgressText(index, pageCount))
+            await new Promise<void>((resolve) => window.setTimeout(resolve, 0)) // let pen input and the UI breathe between pages
+            const exported = getImageExport(index, { fullSheet: true, transparent, items: snapshot[index], ...(fontCss ? { fontCss } : {}) })
+            if (!exported) continue
+            await drawSvgOnto(ctx, exported.svg, 0, layout.tops[index], layout.pageWidth, layout.pageHeight)
+          }
+          const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => (result ? resolve(result) : reject(new Error('PNG encoding failed.'))), 'image/png'))
+          return { blob, layout }
+        } finally {
+          canvas.width = 1 // release the big bitmap
+          canvas.height = 1
+        }
       }
-      const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((result) => (result ? resolve(result) : reject(new Error('PNG encoding failed.'))), 'image/png'))
-      canvas.width = 1 // release the big bitmap
+      let result: Awaited<ReturnType<typeof drawAll>>
+      try {
+        result = await drawAll(scale)
+      } catch {
+        // Some browsers refuse a canvas this big: try once more at half the ratio.
+        const first = tallPngLayout(sheet, pageCount, tallPngGap(sheet), scale)
+        result = await drawAll(first.ratio / 2)
+        result.layout.scaled = true
+      }
+      const blob = result.blob
+      scaled = result.layout.scaled
       downloadBlob(blob, tallPngFileName(docMetaRef.current.title))
       setFileNotice(scaled ? TALL_PNG_SCALED_TEXT : null)
       return { error: null, scaled }
@@ -1408,9 +1431,11 @@ export function useDocuments(host: DocumentHost) {
   const lastBackupLine = backupTick >= 0 ? lastBackupText(readLastBackup(backupStore, storage.kind)) : ''
   // Round 15: the menu reminder (never starts a backup). Uses the library list already in memory; recomputed after a backup or "Later".
   const [snoozeTick, setSnoozeTick] = useState(0)
-  const backupReminderNotice = snoozeTick >= 0 && backupTick >= 0
-    ? backupReminder({ lastBackupAt: readLastBackup(backupStore, storage.kind), now: new Date(), diagramCount: library.length, snoozedUntil: readBackupSnooze(backupStore, storage.kind) })
-    : null
+  const backupReminderNotice = useMemo(
+    () => backupReminder({ lastBackupAt: readLastBackup(backupStore, storage.kind), now: new Date(), diagramCount: library.length, snoozedUntil: readBackupSnooze(backupStore, storage.kind) }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [snoozeTick, backupTick, storage.kind, library.length],
+  )
   const snoozeBackupNotice = () => { snoozeBackupReminder(backupStore, storage.kind); setSnoozeTick((tick) => tick + 1) }
   const backupJobLockRef = useRef(false)
   const backupApi = createBackupApi({

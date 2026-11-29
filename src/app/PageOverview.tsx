@@ -102,12 +102,14 @@ function PageNameInput({ index, name, onRename }: { index: number; name: string;
   const [draft, setDraft] = useState(name)
   const draftRef = useRef(name)
   const skipRef = useRef(false)
+  const dirtyRef = useRef(false) // only a box the person typed in may rename on unmount (insert / delete shifts names under untouched boxes)
   const renameRef = useRef(onRename)
   renameRef.current = onRename
   const change = (value: string) => { draftRef.current = value; setDraft(value) }
+  const typed = (value: string) => { dirtyRef.current = true; change(value) }
   useEffect(() => { change(name) }, [name])
   // Closing the overview with the box still focused (click outside) unmounts it without a blur: save then.
-  useEffect(() => () => { if (!skipRef.current) renameRef.current(index, draftRef.current) }, [index])
+  useEffect(() => () => { if (!skipRef.current && dirtyRef.current) renameRef.current(index, draftRef.current) }, [index])
   return (
     <input
       type="text"
@@ -117,12 +119,12 @@ function PageNameInput({ index, name, onRename }: { index: number; name: string;
       placeholder={`Page ${index + 1}`}
       aria-label={`Name of page ${index + 1}`}
       spellCheck={false}
-      onChange={(event) => change(event.target.value)}
-      onBlur={() => { if (skipRef.current) { skipRef.current = false; return } renameRef.current(index, draftRef.current) }}
+      onChange={(event) => typed(event.target.value)}
+      onBlur={() => { dirtyRef.current = false; if (skipRef.current) { skipRef.current = false; return } renameRef.current(index, draftRef.current) }}
       onKeyDown={(event) => {
         event.stopPropagation()
         if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() }
-        else if (event.key === 'Escape') { event.preventDefault(); skipRef.current = true; change(name); event.currentTarget.blur() }
+        else if (event.key === 'Escape') { event.preventDefault(); skipRef.current = true; dirtyRef.current = false; change(name); event.currentTarget.blur() }
       }}
     />
   )

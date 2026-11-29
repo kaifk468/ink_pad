@@ -10,7 +10,7 @@ import { workspaceBoundsFor } from './viewport'
 /** The longest side of the picture, in pixels. */
 export const TALL_PNG_MAX_SIDE = 16384
 /** The most pixels (width x height) the picture may have. */
-export const TALL_PNG_MAX_PIXELS = 40_000_000
+export const TALL_PNG_MAX_PIXELS = 16_000_000
 
 /** The download name: `<diagram name>-all-pages.png`. */
 export function tallPngFileName(title: string): string {
