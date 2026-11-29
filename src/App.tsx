@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { compactAfterErase } from './app/eraserCompaction'
 import { createEraserStroke, eraserCursorDiameter, getEraserSweepPoints } from './eraserInput'
 import { edgePanPointerAllowed, edgePanStep, type EdgePanState } from './edgePan'
-import { alignMoves, applyMoves, canAlign, canDistribute, distributeMoves, type AlignOp, type DistributeOp } from './arrange'
+import { alignMoves, applyMoves, canAlign, canCenterOnPage, centerOnPageMoves, type CenterOp, canDistribute, distributeMoves, type AlignOp, type DistributeOp } from './arrange'
 import { CONNECTOR_SNAP_TOLERANCE, arrowEndsChoice, setSelectedArrowsTwoWay, restrokeItems, selectionStrokeWidth, selectionHasOutlineWidth, selectionDash, setLineDash, hasLineDash, selectionArrowheads, selectionHasArrowheads, setArrowheads, reorderItems, type LayerMove, type LineDash, type Arrowheads, CanvasSnapshotHistory, itemCenter, angleFromCenter, hitRotateHandle, isRotatable, itemAngle, nearestConnectorAngle, rotateHandle, setItemAngle, snapAngle, createShapeBox, recolorItems, selectionColor, type ShapeKind, allCanvasItemKeys, isItemLocked, setItemsLocked, canvasItemKey, appendedItemsForRendering, canvasItemsForRendering, cloneCanvasItems, createConnector, deleteCanvasItemsByKey, detachConnectorsFromRectangles, getCanvasSelectionBounds, rotatedItemBounds, getRectangleResizeHandles, getResizedRectangleBounds, hitTestRectangleResizeHandle, resizeRectangleItems, resizeSelectedItems, resizeTextItem, reverseConnectorDirection, snapConnectorEndpoint, type SnappedConnectorEndpoint, translateSelectedItems, updateConnectorRelationship, updateConnectorRouting, type ConnectorRouting } from './canvasModel'
 import { QUICK_CONNECT_DOUBLE_CLICK_MS, TABLET_QUICK_CONNECT_TAP_SLOP_PX, hitQuickConnect, quickConnectButtons, quickConnectFits, quickConnectHeadEnds, quickConnectHint, type QuickConnectDirection } from './quickConnect'
 import { CONNECTOR_CLICK_SLOP_PX, connectorHandlePositions, bendForDrag, hitConnectorHandle, hitConnectorLabel, moveConnectorEndpoint, setConnectorBend, snapEndpointTarget, soleSelectedConnector, toggleConnectorRouting, type ConnectorHandleKind } from './connectorHandles'
@@ -2713,6 +2713,15 @@ function App() {
     bumpSelectionColor((n) => n + 1)
   }
   const alignSelection = (op: AlignOp) => arrangeSelection(alignMoves(strokesRef.current, currentSelectionKeys(), op))
+  /** Center on page: the selection (one rigid set) moves so its bounding-box centre is the centre of this page's sheet; locked items stay. One undo step. */
+  const centerSelectionOnPage = (op: CenterOp): boolean => {
+    const sheet = sheetBoundsRef.current
+    const moves = centerOnPageMoves(strokesRef.current, currentSelectionKeys(), sheet, op, workspaceBoundsRef.current)
+    if (moves.length === 0) { showToast(canCenterOnPage(strokesRef.current, currentSelectionKeys()) ? 'Already centred' : 'Select an unlocked item to centre'); return false }
+    arrangeSelection(moves)
+    scheduleAutosave()
+    return true
+  }
   const distributeSelection = (op: DistributeOp) => arrangeSelection(distributeMoves(strokesRef.current, currentSelectionKeys(), op))
   /** Turns the hand-drawn style on or off for the whole diagram. Turning it on gives every shape that lacks one a stored seed, in the same undo step. */
   const toggleSketchy = () => {
@@ -4984,8 +4993,8 @@ function App() {
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (PEN_BUTTON_DEBUG) showPenButtonState('move', event)
     if (event.pointerType === 'pen') touchNav.penSeen(performance.now())
-    trackEdgePan(event)
     moveEraserCursor(event)
+    trackEdgePan(event)
     if (laserPointerRef.current === event.pointerId) {
       if (event.pointerType !== 'touch' || touchNav.touchCount() === 1) pushLaserPoints(event.nativeEvent.getCoalescedEvents?.().length ? event.nativeEvent.getCoalescedEvents() : [event])
       else laserPointerRef.current = null
@@ -6315,6 +6324,9 @@ function App() {
       case 'swapPositions': swapPositionsSelection(); break
       case 'insertBox': insertBoxIntoSelectedConnector(); break
       case 'flipHorizontal': flipSelection('horizontal'); break
+      case 'centerPage': centerSelectionOnPage('both'); break
+      case 'centerPageHorizontal': centerSelectionOnPage('horizontal'); break
+      case 'centerPageVertical': centerSelectionOnPage('vertical'); break
       case 'flipVertical': flipSelection('vertical'); break
       case 'numberSteps': numberFlowSteps(); break
       case 'clearSteps': clearFlowSteps(); break
@@ -6563,6 +6575,11 @@ function App() {
     ...(canFlipSelection(strokesRef.current, flipKeysWithLabels()) ? [
       { id: 'arrange:flip-horizontal', label: 'Flip horizontal', group: 'Arrange', keywords: 'mirror reflect left right selection', run: () => { flipSelection('horizontal') } },
       { id: 'arrange:flip-vertical', label: 'Flip vertical', group: 'Arrange', keywords: 'mirror reflect up down selection', run: () => { flipSelection('vertical') } },
+    ] : []),
+    ...(canCenterOnPage(strokesRef.current, currentSelectionKeys()) ? [
+      { id: 'arrange:center-page', label: 'Center on page', group: 'Arrange', keywords: 'centre middle page sheet align selection both', run: () => { centerSelectionOnPage('both') } },
+      { id: 'arrange:center-page-horizontal', label: 'Center on page horizontally', group: 'Arrange', keywords: 'centre middle page sheet align selection left right', run: () => { centerSelectionOnPage('horizontal') } },
+      { id: 'arrange:center-page-vertical', label: 'Center on page vertically', group: 'Arrange', keywords: 'centre middle page sheet align selection up down', run: () => { centerSelectionOnPage('vertical') } },
     ] : []),
     ...(canSameSize(strokesRef.current, currentSelectionKeys()) ? [
       { id: 'arrange:same-width', label: 'Same width', group: 'Arrange', keywords: 'size equal resize boxes match', run: () => { sameSizeSelection('width') } },
@@ -7055,6 +7072,7 @@ function App() {
             canSwap: canSwapPositions(strokesRef.current, currentSelectionKeys()),
             canInsertBox: canInsertBoxNow(),
             canFlip: canFlipSelection(strokesRef.current, flipKeysWithLabels()),
+            canCenterPage: canCenterOnPage(strokesRef.current, currentSelectionKeys()),
             canSelectConnected: canSelectConnected(strokesRef.current, currentSelectionKeys()),
             lineShape: selectedConnectorId !== null ? selectedConnectorRouting : null,
             arrowEnds: arrowEndsChoice(strokesRef.current, selectedKeysRef.current),
@@ -7325,6 +7343,7 @@ function App() {
         logoColor={(() => { const choice = logoColorChoice(strokesRef.current, currentSelectionKeys()); return choice === null ? null : { brand: choice === 'brand', onChange: setSelectedLogoColor } })()}
         corners={(() => { const choice = cornersChoice(strokesRef.current, currentSelectionKeys()); return choice === null ? null : { rounded: choice === 'sharp', onChange: setSelectedCorners } })()}
         changeShape={(() => { const offered = changeShapeChoices(strokesRef.current, currentSelectionKeys()); return offered ? { choices: offered.choices, onChange: (id) => { changeShapeSelection(id) } } : null })()}
+        centerPage={canCenterOnPage(strokesRef.current, currentSelectionKeys()) ? { onCenter: (op) => { centerSelectionOnPage(op) } } : null}
         flip={canFlipSelection(strokesRef.current, flipKeysWithLabels()) ? { onFlip: (axis) => { flipSelection(axis) } } : null}
         sameSize={canSameSize(strokesRef.current, currentSelectionKeys()) ? { onSameSize: (mode) => { sameSizeSelection(mode) } } : null}
         boundaryTools={currentSelectionKeys().size > 0 ? { onFocus: () => { startFocus() }, onAddBoundary: () => { addBoundaryAroundSelection() }, onSelectConnected: canSelectConnected(strokesRef.current, currentSelectionKeys()) ? () => { selectConnectedItems(false) } : null } : null}

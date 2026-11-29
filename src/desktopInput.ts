@@ -636,7 +636,7 @@ export function editTargetForSelection(items: readonly CanvasItem[], keys: Reado
 
 export type ContextMenuAction = 'cut' | 'copy' | 'paste' | 'duplicate' | 'delete' | 'selectAll' | 'bringToFront' | 'sendToBack' | 'copyPng' | 'copyStyle' | 'pasteStyle' | 'useAsDefaultStyle' | 'exportPng' | 'exportSvg'
   | 'editText' | 'zoomSelection' | 'focus' | 'lock' | 'unlock' | 'unlockAll' | 'group' | 'ungroup' | 'selectSimilar' | 'numberSteps' | 'clearSteps' | 'saveTemplate'
-  | 'sameWidth' | 'sameHeight' | 'sameSize' | 'swapPositions' | 'insertBox' | 'flipHorizontal' | 'flipVertical' | 'addBoundary' | 'selectConnected' | 'arrowBothEnds' | 'arrowOneEnd' | 'lineStraight' | 'lineElbow' | 'lineCurved' | 'cornersRound' | 'cornersSharp' | 'shapesMore' | 'moreActions'
+  | 'sameWidth' | 'sameHeight' | 'sameSize' | 'swapPositions' | 'insertBox' | 'flipHorizontal' | 'flipVertical' | 'centerPage' | 'centerPageHorizontal' | 'centerPageVertical' | 'addBoundary' | 'selectConnected' | 'arrowBothEnds' | 'arrowOneEnd' | 'lineStraight' | 'lineElbow' | 'lineCurved' | 'cornersRound' | 'cornersSharp' | 'shapesMore' | 'moreActions'
   | `shape:${string}` | `movePage:${string}`
 export type ContextMenuSection = 'clipboard' | 'text' | 'style' | 'shape' | 'arrange' | 'view' | 'lock' | 'export' | 'select' | 'flow'
 /** One row of the right-click menu. `hint` is the shortcut shown right-aligned ('' for none); a disabled row is greyed, not hidden. */
@@ -711,6 +711,8 @@ export type ContextMenuState = {
   canInsertBox?: boolean
   /** Two or more unlocked items, or one stroke or connector, are selected (the Flip chips are offered). */
   canFlip?: boolean
+  /** At least one unlocked item is selected (the Center on page rows are offered). */
+  canCenterPage?: boolean
   /** One selected box has connectors attached (the Connected chip is offered). */
   canSelectConnected?: boolean
   /** Exactly one connector is selected: its line shape; Straight / Elbow / Curved chips are offered (the current one is disabled). */
@@ -729,7 +731,7 @@ export type ContextMenuState = {
  * Lock with a selection, Unlock on a locked item, Unlock all on empty canvas when something is locked) and the export entries (selection only).
  */
 export function contextMenuEntries(state: ContextMenuState): ContextMenuEntry[] {
-  const { canCopyStyle = false, canPasteStyle = false, canSetDefaultStyle = false, hasSelection, clipboardHasItems, pageHasItems, canEditText, lockedTarget, anyLocked, canGroup = false, canUngroup = false, canSelectSimilar = false, changeShapes = [], changeShapesExpanded = false, canNumberSteps = false, canSameSize = false, canSwap = false, canInsertBox = false, canFlip = false, canSelectConnected = false, arrowEnds = null, lineShape = null, corners = null, movePages = [] } = state
+  const { canCopyStyle = false, canPasteStyle = false, canSetDefaultStyle = false, hasSelection, clipboardHasItems, pageHasItems, canEditText, lockedTarget, anyLocked, canGroup = false, canUngroup = false, canSelectSimilar = false, changeShapes = [], changeShapesExpanded = false, canNumberSteps = false, canSameSize = false, canSwap = false, canInsertBox = false, canFlip = false, canCenterPage = false, canSelectConnected = false, arrowEnds = null, lineShape = null, corners = null, movePages = [] } = state
   const entry = (action: ContextMenuAction, label: string, hint: string, section: ContextMenuSection, enabled: boolean, chip?: string, chipGroup?: string): ContextMenuEntry => ({ action, label, hint, section, disabled: !enabled, ...(chip !== undefined ? { chip, chipGroup: chipGroup ?? 'Change shape' } : {}) })
   return [
     entry('cut', 'Cut', 'Ctrl+X', 'clipboard', hasSelection),
@@ -759,6 +761,7 @@ export function contextMenuEntries(state: ContextMenuState): ContextMenuEntry[] 
     ...(canInsertBox ? [entry('insertBox', 'Insert box', '', 'arrange', true)] : []),
     ...(canFlip ? [entry('flipHorizontal', 'Flip horizontal', 'Shift+H', 'arrange', true, 'Flip ↔', 'Position'), entry('flipVertical', 'Flip vertical', 'Shift+V', 'arrange', true, 'Flip ↕', 'Position')] : []),
     // Group, Ungroup, Zoom and Lock share one chip block (one row of chips instead of four rows); Unlock stays a row.
+    ...(canCenterPage ? [entry('centerPage', 'Center on page', '', 'arrange', true, 'Centre', 'Page'), entry('centerPageHorizontal', 'Center on page horizontally', '', 'arrange', true, 'Centre ↔', 'Page'), entry('centerPageVertical', 'Center on page vertically', '', 'arrange', true, 'Centre ↕', 'Page')] : []),
     ...(canGroup ? [entry('group', 'Group', 'Ctrl+G', 'arrange', true, 'Group', 'Selection')] : []),
     ...(canUngroup ? [entry('ungroup', 'Ungroup', 'Ctrl+Shift+G', 'arrange', true, 'Ungroup', 'Selection')] : []),
     entry('zoomSelection', 'Zoom to selection', 'Shift+2', 'arrange', hasSelection, 'Zoom', 'Selection'),
