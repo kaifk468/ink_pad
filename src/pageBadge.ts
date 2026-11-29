@@ -66,3 +66,25 @@ export function stringifyPageBadgeInfo(info: PageBadgeInfo | undefined): string 
   if (info.layout) compact.layout = info.layout
   return JSON.stringify(compact)
 }
+
+/**
+ * #410 Badges known from a diagram that was opened: id -> badge computed from the loaded document (`undefined` = standard page, no badge).
+ * Kept in memory only; an older diagram saved before badges existed has no cached badge until its next save, so the Library fills it in from here.
+ */
+export type LoadedBadges = ReadonlyMap<string, PageBadgeInfo | undefined>
+
+/**
+ * The library entries with a missing badge filled in from `loaded`. Only an entry without `page` gets one; `updatedAt` and every other field stay as they are
+ * (nothing is saved). Returns the same array when nothing changes.
+ */
+export function withLoadedBadges<T extends { id: string; page?: PageBadgeInfo }>(entries: T[], loaded: LoadedBadges): T[] {
+  if (loaded.size === 0) return entries
+  let changed = false
+  const next = entries.map((entry) => {
+    const info = entry.page ? undefined : loaded.get(entry.id)
+    if (!info) return entry
+    changed = true
+    return { ...entry, page: info }
+  })
+  return changed ? next : entries
+}

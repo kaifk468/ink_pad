@@ -1,3 +1,4 @@
+import { pageBadgeInfoOf, withLoadedBadges, type PageBadgeInfo } from '../pageBadge'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { NewDiagramOptions } from '../newDiagramChoice'
 import type { CanvasItem } from '../canvasModel'
@@ -281,6 +282,9 @@ export function useDocuments(host: DocumentHost) {
     if (shouldRefreshLibrary(libraryListedAtRef.current, Date.now())) await refreshLibrary()
   }
 
+  /** #410 Badge of each diagram opened in this session, computed from the loaded document and shown on its Library card even before the diagram is saved again. Memory only. */
+  const loadedBadgesRef = useRef(new Map<string, PageBadgeInfo | undefined>())
+
   const refreshLibrary = async () => {
     const backend = backendRef.current
     libraryListedAtRef.current = null
@@ -288,13 +292,13 @@ export function useDocuments(host: DocumentHost) {
       // show the last known list at once; the fresh one replaces it when it arrives
       try {
         const cached = await backend.listCached()
-        if (cached && backendRef.current === backend) { setLibrary(cached.documents); setFolders(cached.folders) }
+        if (cached && backendRef.current === backend) { setLibrary(withLoadedBadges(cached.documents, loadedBadgesRef.current)); setFolders(cached.folders) }
       } catch { /* nothing cached */ }
     }
     try {
       const listed = await backend.list()
       if (backendRef.current !== backend) return
-      setLibrary(listed.documents)
+      setLibrary(withLoadedBadges(listed.documents, loadedBadgesRef.current))
       setFolders(listed.folders)
       libraryListedAtRef.current = Date.now()
       void uploadLocalStars(backend, listed.documents)
@@ -387,6 +391,8 @@ export function useDocuments(host: DocumentHost) {
       const newId = await backend.save(previousId, saved, pendingFolderRef.current)
       if (backendRef.current !== backend) return // storage was switched while saving
       pendingFolderRef.current = null
+      loadedBadgesRef.current.delete(newId) // a saved diagram carries its own badge now
+      if (previousId) loadedBadgesRef.current.delete(previousId)
       docIdRef.current = newId
       docMetaRef.current = { title: saved.title, createdAt: saved.createdAt }
       savedSignatureRef.current = signature
@@ -452,6 +458,10 @@ export function useDocuments(host: DocumentHost) {
     forceSaveRef.current = false
     hostRef.current.loadDocument(loaded, id ? readLastPage(id) : 0, atPageTop)
     versions.opened(backendRef.current.kind, id, () => stringifyDocument(loaded))
+    if (id) {
+      loadedBadgesRef.current.set(id, pageBadgeInfoOf(loaded.page))
+      setLibrary((current) => withLoadedBadges(current, loadedBadgesRef.current))
+    }
     docIdRef.current = id
     docMetaRef.current = { title: loaded.title, createdAt: loaded.createdAt }
     savedSignatureRef.current = id ? currentSignature() : null
