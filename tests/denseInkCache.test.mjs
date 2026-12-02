@@ -47,7 +47,7 @@ test('pinch and three-finger pan move a saved picture of the page and redraw sha
   // the touch navigator returns the moved viewport (zoom or pan); it is applied as a gesture frame
   assert.match(app, /if \(next\) applyViewport\(next, true\)/)
   assert.match(app, /const directGesture = cacheUsable && gestureFrame && !sameViewport/)
-  assert.match(app, /viewportGestureRef\.current = false\n\s+renderAll\(\)/)
+  assert.match(app, /viewportGestureRef\.current = false\n\s+if \(!activateByView\(\)\) renderAll\(\)/)
 })
 
 test('a Raw pen stroke is drawn piece by piece on the page canvas, with no extra full-screen layer', async () => {

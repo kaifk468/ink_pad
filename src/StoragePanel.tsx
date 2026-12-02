@@ -3,6 +3,7 @@ import type { StorageInfo } from './app/useDocuments'
 import { statusLabel, type SaveStatus } from './FilePanel'
 import { Avatar } from './app/AccountButton'
 import { displayName, type DriveProfile } from './driveProfile'
+import type { BackupDialogMode } from './app/BackupDialog'
 
 export function storageLabel(storage: StorageInfo): string {
   if (storage.kind === 'drive') return 'Google Drive'
@@ -21,6 +22,11 @@ type StoragePanelProps = {
   onConnectDrive: () => void
   onUseBrowserStorage: () => void
   onCopyBrowserHere: () => void
+  /** "Last backup 12 days ago" / "Never backed up" for the storage in use. */
+  lastBackupLine: string
+  onOpenBackup: (mode: BackupDialogMode, folder?: { id: string; name: string }) => void
+  /** The Library folder that was open when this panel was opened (round 14); offers "Back up this folder". */
+  openFolder?: { id: string; name: string } | null
 }
 
 /** Where all folders and diagrams live: this browser, a folder on the device, or the person's Google Drive. */
@@ -65,6 +71,19 @@ export function StoragePanel(props: StoragePanelProps) {
             {storage.kind !== 'browser' && <button type="button" onClick={props.onUseBrowserStorage}>{storage.kind === 'drive' ? 'Disconnect Google Drive' : 'Use browser storage'}</button>}
           </div>
           {!storage.supported && <p className="file-panel-hint">A device folder needs Chrome or Edge on a secure (https) address.</p>}
+        </div>
+
+        <div className="file-panel-storage storage-backup" role="group" aria-label="Backup">
+          <h3>Backup</h3>
+          <p className="storage-backup-last" role="status">{props.lastBackupLine}</p>
+          <p className="file-panel-hint">A backup keeps every folder and diagram in one file you can store anywhere. Making one only reads your diagrams; restoring never deletes anything.</p>
+          <div className="file-panel-actions">
+            <button type="button" className="file-panel-primary" disabled={storage.locked} onClick={() => props.onOpenBackup('backup-download')}>Back up library</button>
+            {storage.supported && <button type="button" disabled={storage.locked} onClick={() => props.onOpenBackup('backup-folder')}>Back up to a folder on this device…</button>}
+            {props.openFolder && <button type="button" disabled={storage.locked} onClick={() => props.onOpenBackup('backup-download', props.openFolder ?? undefined)}>Back up this folder: {props.openFolder.name}</button>}
+            <button type="button" onClick={() => props.onOpenBackup('restore-file')}>Restore from backup…</button>
+            {storage.supported && <button type="button" onClick={() => props.onOpenBackup('restore-folder')}>Restore from a folder…</button>}
+          </div>
         </div>
       </section>
     </div>

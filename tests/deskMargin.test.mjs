@@ -62,7 +62,8 @@ test('rubber band keeps zoom hard-clamped', () => {
 })
 
 test('the app stretches while a finger drags and springs back on release', () => {
-  assert.match(app, /gesture\s*\?\s*rubberBandViewport\(viewport, rect\.width, rect\.height, sheetHeightRef\.current, DESK_MARGIN_PX\)/)
+  assert.match(app, /gesture\s*\?\s*clampView\(viewport, rect\.width, rect\.height, true\)/)
+  assert.match(app, /rubberBandViewport\(viewport, width, height, sheetHeightRef\.current, DESK_MARGIN_PX, sheetWidthRef\.current, fitsWholeSheet\(\), fitWidthFloorRef\.current \?\? undefined\)/)
   assert.match(app, /settleViewportGesture\(\)/)
   assert.match(app, /const SPRING_BACK_MS = /)
   assert.match(app, /finishSpringBackNow\(\)/)
@@ -85,5 +86,5 @@ test('with the screen locked the pen colours stay; only the avatar and reconnect
   assert.match(account, /\{props\.leading\}/)
   assert.match(account, /!props\.hideAccount && props\.needsReconnect/)
   assert.match(account, /\{!props\.hideAccount && \(\s*<button className=\{`account-button/)
-  assert.match(app, /hideAccount=\{navigationSettings\.zoomLocked\}.*leading=\{penModeActive && inputMode !== 'desktop' \? <PenColors/)
+  assert.match(app, /hideAccount=\{zoomLockActive\}.*leading=\{inputMode === 'desktop' \? <DesktopStatusCluster[^]*?accountLeading\(penModeActive, inputMode, <PenColors/)
 })

@@ -26,14 +26,21 @@ export const SHEET_GROW_STEP = 500
 /** Ink ending within this distance of the page bottom makes the page grow. */
 export const SHEET_GROW_ZONE = 200
 
-export function sheetBoundsFor(sheetHeight: number): ViewBounds {
-  return { x: 0, y: 0, width: SHEET_WIDTH, height: sheetHeight }
+/** The sheet rectangle; the width defaults to the standard page (other page sizes pass their own, see pageSize.ts). */
+export function sheetBoundsFor(sheetHeight: number, sheetWidth: number = SHEET_WIDTH): ViewBounds {
+  return { x: 0, y: 0, width: sheetWidth, height: sheetHeight }
 }
 
-export function workspaceBoundsFor(sheetHeight: number): ViewBounds {
-  const marginX = WORKSPACE_MARGIN_X
+/**
+ * The area drawing is allowed in: the sheet plus 5% on each side. `reach` (fixed page sizes) widens the left / top margin to hold content
+ * that already lies further left / up (its distance above zero), so a smaller page never hides it. Coordinates are never moved.
+ */
+export function workspaceBoundsFor(sheetHeight: number, sheetWidth: number = SHEET_WIDTH, reach?: { left?: number; top?: number }): ViewBounds {
+  const marginX = sheetWidth * WORKSPACE_MARGIN_RATIO
   const marginY = sheetHeight * WORKSPACE_MARGIN_RATIO
-  return { x: -marginX, y: -marginY, width: SHEET_WIDTH + marginX * 2, height: sheetHeight + marginY * 2 }
+  const left = Math.max(marginX, reach?.left ?? 0)
+  const top = Math.max(marginY, reach?.top ?? 0)
+  return { x: -left, y: -top, width: sheetWidth + left + marginX, height: sheetHeight + top + marginY }
 }
 
 /** A saved page height forced into a valid one: a whole number of steps from the minimum, within the limits. */
@@ -85,6 +92,45 @@ export function fitViewportToBounds(
   }
 }
 
+/**
+ * Fit width: the scale at which the page (sheet) plus the desk margin on each side fills the window's width. The canvas y at the
+ * top of the current view stays at the top; the sheet is centred horizontally. The caller applies the usual zoom clamps.
+ */
+export function fitWidthViewport(viewport: Viewport, viewportWidth: number, bounds: ViewBounds, deskMarginPx = DESK_MARGIN_PX): Viewport {
+  const scale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.max(1, viewportWidth - deskMarginPx * 2) / Math.max(1, bounds.width)))
+  const topY = -viewport.offsetY / viewport.scale
+  return { scale, offsetX: (viewportWidth - bounds.width * scale) / 2 - bounds.x * scale, offsetY: -topY * scale }
+}
+
+export type ViewInsets = { left: number; top: number; right: number; bottom: number }
+
+/** Desktop screen space covered by the left panel, top bar and bottom dock; fits keep the drawing clear of them. */
+export const DESKTOP_FIT_INSETS: ViewInsets = { left: 260, top: 88, right: 64, bottom: 120 }
+
+/**
+ * Fit bounds into the part of the viewport not covered by UI (insets), centred in that free area.
+ * maxScale caps the zoom (zoom to fit stays at or below 100% so a small drawing is not blown up).
+ * Falls back to fitViewportToBounds when the free area is too small.
+ */
+export function fitViewportToBoundsInset(
+  bounds: ViewBounds,
+  viewportWidth: number,
+  viewportHeight: number,
+  insets: ViewInsets,
+  maxScale = MAX_ZOOM,
+  minScale = MIN_ZOOM,
+): Viewport {
+  const freeWidth = viewportWidth - insets.left - insets.right
+  const freeHeight = viewportHeight - insets.top - insets.bottom
+  if (freeWidth < 120 || freeHeight < 120) return fitViewportToBounds(bounds, viewportWidth, viewportHeight, 32, minScale, maxScale)
+  const scale = Math.max(minScale, Math.min(maxScale, freeWidth / Math.max(1, bounds.width), freeHeight / Math.max(1, bounds.height)))
+  return {
+    scale,
+    offsetX: insets.left + (freeWidth - bounds.width * scale) / 2 - bounds.x * scale,
+    offsetY: insets.top + (freeHeight - bounds.height * scale) / 2 - bounds.y * scale,
+  }
+}
+
 export function getMinimapGeometry(
   width: number,
   height: number,
@@ -99,8 +145,8 @@ export function getMinimapGeometry(
   }
 }
 
-export function getPageOverviewGeometry(width: number, height: number, padding = 8, sheetHeight = SHEET_HEIGHT): MinimapGeometry {
-  return getMinimapGeometry(width, height, sheetBoundsFor(sheetHeight), padding)
+export function getPageOverviewGeometry(width: number, height: number, padding = 8, sheetHeight = SHEET_HEIGHT, sheetWidth = SHEET_WIDTH): MinimapGeometry {
+  return getMinimapGeometry(width, height, sheetBoundsFor(sheetHeight, sheetWidth), padding)
 }
 
 export function minimapToCanvasPoint(point: Point, geometry: MinimapGeometry): Point {
@@ -263,18 +309,45 @@ export const DESK_MARGIN_PX = 72
 /** The most the view can be stretched past the desk margin (screen px) while a finger drags it; it springs back on release. */
 export const RUBBER_BAND_MAX_PX = 80
 
+/** Scale at which the sheet plus `deskMarginPx` of desk on every side fits the viewport (the whole page in view). */
+export function getContainScale(viewportWidth: number, viewportHeight: number, bounds: ViewBounds, deskMarginPx = DESK_MARGIN_PX): number {
+  const fit = Math.min(Math.max(1, viewportWidth - deskMarginPx * 2) / Math.max(1, bounds.width), Math.max(1, viewportHeight - deskMarginPx * 2) / Math.max(1, bounds.height))
+  return Math.max(0.01, fit)
+}
+
 /**
  * Clamp a viewport to the sheet: zoom-out stops where the sheet exactly fits, and the view may show at most `deskMarginPx`
  * (screen px) of desk beyond each edge. With the default margin of 0 nothing outside the sheet is ever visible.
+ * `fitWhole` (fixed page sizes) lets the zoom-out go as far as the whole sheet plus the desk margin fitting the view (a sheet
+ * smaller than the screen is centred), so Fit page and slides can show a whole page; the standard page keeps the cover limit.
+ * `minScaleFloor` (Fit width) lowers the minimum scale to at most that value, so the fit-width view is not undone by the cover limit on the standard page.
  */
-export function clampViewportToSheet(viewport: Viewport, viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0): Viewport {
-  const sheet = sheetHeight === SHEET_HEIGHT ? SHEET_BOUNDS : sheetBoundsFor(sheetHeight)
-  const minScale = getCoverScale(viewportWidth, viewportHeight, sheet)
+export function clampViewportToSheet(viewport: Viewport, viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH, fitWhole = false, minScaleFloor?: number): Viewport {
+  const sheet = sheetHeight === SHEET_HEIGHT && sheetWidth === SHEET_WIDTH ? SHEET_BOUNDS : sheetBoundsFor(sheetHeight, sheetWidth)
+  const cover = getCoverScale(viewportWidth, viewportHeight, sheet)
+  const minScale = Math.min(fitWhole ? Math.min(cover, getContainScale(viewportWidth, viewportHeight, sheet)) : cover, minScaleFloor ?? Infinity)
   const scale = Math.max(minScale, Math.min(MAX_ZOOM, viewport.scale))
   const margin = deskMarginPx / scale
   const bounds = margin > 0
     ? { x: sheet.x - margin, y: sheet.y - margin, width: sheet.width + margin * 2, height: sheet.height + margin * 2 }
     : sheet
+  return clampViewportToBounds({ ...viewport, scale }, viewportWidth, viewportHeight, bounds)
+}
+
+/** The vertical extent of a stack of pages in the active page's coordinates (see pageStack.ts): its top and total height. */
+export type StackSpan = { top: number; height: number }
+
+/**
+ * clampViewportToSheet for the vertical scroll layout: the zoom limits are those of one sheet, but the view may travel the
+ * whole stack (first sheet top to last sheet bottom, plus the desk margin). With a one-page stack it equals clampViewportToSheet.
+ */
+export function clampViewportToStack(viewport: Viewport, viewportWidth: number, viewportHeight: number, stack: StackSpan, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH, fitWhole = false, minScaleFloor?: number): Viewport {
+  const sheet = sheetHeight === SHEET_HEIGHT && sheetWidth === SHEET_WIDTH ? SHEET_BOUNDS : sheetBoundsFor(sheetHeight, sheetWidth)
+  const cover = getCoverScale(viewportWidth, viewportHeight, sheet)
+  const minScale = Math.min(fitWhole ? Math.min(cover, getContainScale(viewportWidth, viewportHeight, sheet)) : cover, minScaleFloor ?? Infinity)
+  const scale = Math.max(minScale, Math.min(MAX_ZOOM, viewport.scale))
+  const margin = deskMarginPx / scale
+  const bounds = { x: sheet.x - margin, y: stack.top - margin, width: sheet.width + margin * 2, height: stack.height + margin * 2 }
   return clampViewportToBounds({ ...viewport, scale }, viewportWidth, viewportHeight, bounds)
 }
 
@@ -289,8 +362,8 @@ export function rubberBandOverscroll(distance: number, max = RUBBER_BAND_MAX_PX)
  * stretches with growing resistance (rubber band). Zoom is still hard-clamped. Releasing should animate back to
  * `clampViewportToSheet` with the same arguments.
  */
-export function rubberBandViewport(viewport: Viewport, viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0): Viewport {
-  const hard = clampViewportToSheet(viewport, viewportWidth, viewportHeight, sheetHeight, deskMarginPx)
+export function rubberBandViewport(viewport: Viewport, viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH, fitWhole = false, minScaleFloor?: number): Viewport {
+  const hard = clampViewportToSheet(viewport, viewportWidth, viewportHeight, sheetHeight, deskMarginPx, sheetWidth, fitWhole, minScaleFloor)
   const stretch = (wanted: number, limit: number) => {
     const over = wanted - limit
     return over === 0 ? limit : limit + Math.sign(over) * rubberBandOverscroll(Math.abs(over))
@@ -302,13 +375,28 @@ export function rubberBandViewport(viewport: Viewport, viewportWidth: number, vi
   }
 }
 
-/** The view a fresh app or a freshly opened diagram starts in: INITIAL_ZOOM centered on the sheet. */
-export function getInitialViewport(viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT): Viewport {
+/**
+ * The view a fresh app or a freshly opened diagram starts in: INITIAL_ZOOM centered on the first screen of the sheet.
+ * The standard page shows its top SHEET_MIN_HEIGHT units; other sheets centre their top min(height, 60% of the width).
+ */
+export function getInitialViewport(viewportWidth: number, viewportHeight: number, sheetHeight = SHEET_HEIGHT, sheetWidth = SHEET_WIDTH, fixedSheet = false): Viewport {
   // Always opens on the first screen of the page (the top SHEET_MIN_HEIGHT), even on a page that has grown.
-  const scale = Math.max(INITIAL_ZOOM, getCoverScale(viewportWidth, viewportHeight))
+  const firstHeight = fixedSheet ? Math.min(sheetHeight, sheetWidth * 0.6) : SHEET_HEIGHT
+  const sheet = sheetBoundsFor(sheetHeight, sheetWidth)
+  const scale = Math.max(INITIAL_ZOOM, getCoverScale(viewportWidth, viewportHeight, sheet))
   return clampViewportToSheet({
     scale,
-    offsetX: viewportWidth / 2 - (SHEET_WIDTH / 2) * scale,
-    offsetY: viewportHeight / 2 - (SHEET_HEIGHT / 2) * scale,
-  }, viewportWidth, viewportHeight, sheetHeight)
+    offsetX: viewportWidth / 2 - (sheetWidth / 2) * scale,
+    offsetY: viewportHeight / 2 - (firstHeight / 2) * scale,
+  }, viewportWidth, viewportHeight, sheetHeight, 0, sheetWidth)
+}
+
+/** rubberBandViewport for the vertical scroll layout: the same stretch past the limits of clampViewportToStack. */
+export function rubberBandViewportStack(viewport: Viewport, viewportWidth: number, viewportHeight: number, stack: StackSpan, sheetHeight = SHEET_HEIGHT, deskMarginPx = 0, sheetWidth = SHEET_WIDTH, fitWhole = false, minScaleFloor?: number): Viewport {
+  const hard = clampViewportToStack(viewport, viewportWidth, viewportHeight, stack, sheetHeight, deskMarginPx, sheetWidth, fitWhole, minScaleFloor)
+  const stretch = (wanted: number, limit: number) => {
+    const over = wanted - limit
+    return over === 0 ? limit : limit + Math.sign(over) * rubberBandOverscroll(Math.abs(over))
+  }
+  return { scale: hard.scale, offsetX: stretch(viewport.offsetX, hard.offsetX), offsetY: stretch(viewport.offsetY, hard.offsetY) }
 }

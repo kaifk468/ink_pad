@@ -1,7 +1,8 @@
 import { documentItemCount, documentPageCount, DOCUMENT_FILE_EXTENSION, parseDocument, stringifyDocument, type InkPadDocument } from './documentFormat'
 import type { DocumentSummary, FolderRecord } from './documentStore'
+import { pageBadgeInfoOf, parsePageBadgeInfo, stringifyPageBadgeInfo } from './pageBadge'
 import { fileBase, sanitizeName } from './deviceStore'
-import { cleanFolderName, folderAndDescendantIds } from './folderTree'
+import { canMoveFolder, cleanFolderName, folderAndDescendantIds, folderMoveRefusalText } from './folderTree'
 import type { StorageBackend } from './storageBackend'
 import type { DriveCache } from './driveCache'
 import type { DriveProfile } from './driveProfile'
@@ -37,11 +38,37 @@ export class DriveAuthError extends Error {
 
 export class DriveHttpError extends Error {
   status: number
-  constructor(status: number) {
+  /** Milliseconds Google asked to wait (Retry-After), when it said. */
+  retryAfterMs?: number
+  /** Google's error reason (such as rateLimitExceeded), when the reply had one. */
+  reason?: string
+  constructor(status: number, extra?: { retryAfterMs?: number; reason?: string }) {
     super(status === 403 ? 'Google Drive refused the request (is the Drive API enabled?).' : status === 429 ? 'Google Drive is busy. Try again in a moment.' : `Google Drive error (${status}).`)
     this.name = 'DriveHttpError'
     this.status = status
+    if (extra?.retryAfterMs !== undefined) this.retryAfterMs = extra.retryAfterMs
+    if (extra?.reason) this.reason = extra.reason
   }
+}
+
+async function httpError(response: Response): Promise<DriveHttpError> {
+  let retryAfterMs: number | undefined
+  let reason: string | undefined
+  try {
+    const header = response.headers?.get?.('Retry-After')
+    if (header) {
+      const seconds = Number(header)
+      const when = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header) - Date.now()
+      if (Number.isFinite(when) && when >= 0) retryAfterMs = when
+    }
+  } catch { /* no header */ }
+  if (response.status === 403) {
+    try {
+      const body = await response.clone().json() as { error?: { errors?: Array<{ reason?: string }>; status?: string } }
+      reason = body?.error?.errors?.[0]?.reason ?? body?.error?.status
+    } catch { /* not JSON */ }
+  }
+  return new DriveHttpError(response.status, { retryAfterMs, reason })
 }
 
 export type DriveEnv = {
@@ -56,6 +83,7 @@ type DriveFile = {
   mimeType?: string
   parents?: string[]
   modifiedTime?: string
+  createdTime?: string
   appProperties?: Record<string, string>
 }
 
@@ -67,7 +95,7 @@ async function call(env: DriveEnv, url: string, init: RequestInit = {}, retry = 
     await env.getToken(true)
     return call(env, url, init, false)
   }
-  if (!response.ok) throw new DriveHttpError(response.status)
+  if (!response.ok) throw await httpError(response)
   return response
 }
 
@@ -88,7 +116,7 @@ async function listAll(env: DriveEnv): Promise<DriveFile[]> {
       spaces: ROOT_ALIAS,
       q: 'trashed = false',
       pageSize: '1000',
-      fields: 'nextPageToken,files(id,name,mimeType,parents,modifiedTime,appProperties)',
+      fields: 'nextPageToken,files(id,name,mimeType,parents,modifiedTime,createdTime,appProperties)',
     })
     if (pageToken) params.set('pageToken', pageToken)
     const data = await (await call(env, `${FILES_URL}?${params}`)).json() as { files?: DriveFile[]; nextPageToken?: string }
@@ -109,8 +137,10 @@ function organise(files: DriveFile[]) {
     id: file.id,
     title: fileBase(file.name),
     updatedAt: file.modifiedTime ?? '',
+    ...(file.createdTime ? { createdAt: file.createdTime } : {}),
     itemCount: Number(file.appProperties?.itemCount) || 0,
     ...(Number(file.appProperties?.pageCount) > 1 ? { pageCount: Number(file.appProperties?.pageCount) } : {}),
+    ...(parsePageBadgeInfo(file.appProperties?.pageBadge) ? { page: parsePageBadgeInfo(file.appProperties?.pageBadge) } : {}),
     ...(file.appProperties?.starred === STARRED_VALUE ? { starred: true } : {}),
     folderId: parentOf(file),
   }))
@@ -144,10 +174,10 @@ export function createDriveBackend(env: DriveEnv, options: { cache?: DriveCache 
   }
 
   /** The summary tags every save carries. `pageCount` only exists for diagrams with several pages; null removes it again when pages were deleted. */
-  const summaryProperties = (itemCount: number, pageCount: number, updating: boolean) => ({ itemCount: String(itemCount), ...(pageCount > 1 ? { pageCount: String(pageCount) } : updating ? { pageCount: null } : {}) })
+  const summaryProperties = (itemCount: number, pageCount: number, updating: boolean, badge?: string) => ({ itemCount: String(itemCount), ...(pageCount > 1 ? { pageCount: String(pageCount) } : updating ? { pageCount: null } : {}), ...(badge ? { pageBadge: badge } : updating ? { pageBadge: null } : {}) })
 
-  async function create(name: string, folderId: string | null, content: string, itemCount: number, pageCount = 1): Promise<string> {
-    const { body, headers } = multipart({ name, mimeType: 'application/json', parents: [folderId ?? ROOT_ALIAS], appProperties: summaryProperties(itemCount, pageCount, false) }, content)
+  async function create(name: string, folderId: string | null, content: string, itemCount: number, pageCount = 1, badge?: string): Promise<string> {
+    const { body, headers } = multipart({ name, mimeType: 'application/json', parents: [folderId ?? ROOT_ALIAS], appProperties: summaryProperties(itemCount, pageCount, false, badge) }, content)
     const result = await (await call(env, `${UPLOAD_URL}?uploadType=multipart&fields=id,modifiedTime`, { method: 'POST', headers, body })).json() as DriveFile
     if (result.modifiedTime) knownModified.set(result.id, result.modifiedTime)
     return result.id
@@ -193,11 +223,12 @@ export function createDriveBackend(env: DriveEnv, options: { cache?: DriveCache 
     const name = `${sanitizeName(document.title)}${DOCUMENT_FILE_EXTENSION}`
     const itemCount = documentItemCount(document)
     const pageCount = documentPageCount(document)
+    const badge = stringifyPageBadgeInfo(pageBadgeInfoOf(document.page))
     const known = knownModified.get(id)
     const remote = await getMeta(id)
     if (!remote) {
       // deleted elsewhere: keep the work as a new file
-      const newId = await create(name, folderId, content, itemCount, pageCount)
+      const newId = await create(name, folderId, content, itemCount, pageCount, badge)
       await quietly(cache?.remove(id))
       await quietly(cache?.putText(newId, content, { modifiedTime: knownModified.get(newId) ?? '', pending: false }))
       return newId
@@ -211,7 +242,7 @@ export function createDriveBackend(env: DriveEnv, options: { cache?: DriveCache 
         body: JSON.stringify({ name: `${fileBase(remote.name)} (other device ${stamp})${DOCUMENT_FILE_EXTENSION}`, parents: remote.parents }),
       })
     }
-    const { body, headers } = multipart({ name, appProperties: summaryProperties(itemCount, pageCount, true) }, content)
+    const { body, headers } = multipart({ name, appProperties: summaryProperties(itemCount, pageCount, true, badge) }, content)
     const result = await (await call(env, `${UPLOAD_URL}/${encodeURIComponent(id)}?uploadType=multipart&fields=id,modifiedTime`, { method: 'PATCH', headers, body })).json() as DriveFile
     if (result.modifiedTime) knownModified.set(id, result.modifiedTime)
     // a newer edit may have been put in the browser copy while this one uploaded: it stays marked as waiting
@@ -264,11 +295,43 @@ export function createDriveBackend(env: DriveEnv, options: { cache?: DriveCache 
       }
       return (await download(id))?.document ?? null
     },
+    async loadFresh(id) {
+      // an edit still on its way to Drive is newer than Drive's file: wait for it, and never replace an unsent browser copy
+      await (uploadQueues.get(id) ?? Promise.resolve()).catch(() => undefined)
+      let cached = null
+      try { cached = cache ? await cache.get(id) : null } catch { cached = null }
+      if (cached?.pending) {
+        const parsed = parseDocument(cached.text)
+        if (parsed.ok) return parsed.document
+      }
+      return (await download(id))?.document ?? null
+    },
+    async hasPendingChanges(id) {
+      if (uploadQueues.has(id)) return true
+      try {
+        const cached = cache ? await cache.get(id) : null
+        return Boolean(cached?.pending)
+      } catch { return false }
+    },
+    async loadText(id) {
+      // an edit still on its way to Drive is newer than Drive's file: wait for it, and prefer an unsent browser copy
+      await (uploadQueues.get(id) ?? Promise.resolve()).catch(() => undefined)
+      let cached = null
+      try { cached = cache ? await cache.get(id) : null } catch { cached = null }
+      if (cached?.pending) return cached.text
+      try {
+        // straight from Drive, never from the browser copy, and the copy is not touched
+        return await (await call(env, `${FILES_URL}/${encodeURIComponent(id)}?alt=media`)).text()
+      } catch (error) {
+        if (error instanceof DriveHttpError && error.status === 404) return null
+        throw error
+      }
+    },
     async save(id, document: InkPadDocument, folderId) {
       const content = stringifyDocument(document)
       if (!id) {
         const name = `${sanitizeName(document.title)}${DOCUMENT_FILE_EXTENSION}`
-        const newId = await create(name, folderId, content, documentItemCount(document), documentPageCount(document))
+        const newId = await create(name, folderId, content, documentItemCount(document), documentPageCount(document), stringifyPageBadgeInfo(pageBadgeInfoOf(document.page)))
         await quietly(cache?.putText(newId, content, { modifiedTime: knownModified.get(newId) ?? '', pending: false }))
         return newId
       }
@@ -331,6 +394,20 @@ export function createDriveBackend(env: DriveEnv, options: { cache?: DriveCache 
         body: JSON.stringify({ name: cleanFolderName(name) }),
       })
       return null
+    },
+    async moveFolder(id, parentId) {
+      const files = await listAll(env)
+      const { folders } = organise(files)
+      const decision = canMoveFolder(folders, id, parentId)
+      if (!decision.ok) {
+        if (decision.reason === 'same-parent') return 'noop'
+        throw new Error(folderMoveRefusalText(decision.reason, folders.find((folder) => folder.id === id)?.name ?? ''))
+      }
+      const file = files.find((entry) => entry.id === id && entry.mimeType === FOLDER_MIME)
+      if (!file) throw new Error('That folder no longer exists.')
+      // Same call as moving a diagram: the folder (and everything in it) is re-parented, never copied. The cached listing is rebuilt by the next list().
+      const params = new URLSearchParams({ addParents: parentId ?? ROOT_ALIAS, removeParents: (file.parents ?? []).join(','), fields: 'id' })
+      await call(env, `${FILES_URL}/${encodeURIComponent(id)}?${params}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: '{}' })
     },
     async deleteFolder(id) {
       const { folders, documents } = organise(await listAll(env))

@@ -41,7 +41,7 @@ test('the sheet fills the screen: zoom-out stops where the sheet exactly fits', 
       }
     }
   }
-  assert.match(app, /clampViewportToSheet\(viewport, rect\.width, rect\.height, sheetHeightRef\.current, DESK_MARGIN_PX\)/)
+  assert.match(app, /clampViewportToSheet\(viewport, width, height, sheetHeightRef\.current, DESK_MARGIN_PX, sheetWidthRef\.current, fitsWholeSheet\(\), fitWidthFloorRef\.current \?\? undefined\)/)
   assert.match(app, /return \{ \.\.\.sheetBoundsRef\.current \}/)
 })
 
@@ -50,7 +50,7 @@ test('fresh app and opened diagrams start at 110% centered on the sheet; Fit dra
   assert.equal(v.scale, 1.1)
   assert.ok(Math.abs(v.offsetX + (vp.SHEET_WIDTH / 2) * v.scale - 640) < 1e-6)
   assert.ok(Math.abs(v.offsetY + (vp.SHEET_HEIGHT / 2) * v.scale - 400) < 1e-6)
-  assert.match(app, /renderAll\(\)\s*openAtDefaultView\(\)\s*\},\s*\}\)/)
+  assert.match(app, /renderAll\(\)\s*if \(atPageTop\) openAtPageTop\(\)\s*else openAtDefaultView\(\)\s*\},\s*\}\)/)
   assert.match(app, /<button type="button" onClick=\{fitDrawingView\}>Fit drawing<\/button>/)
 })
 

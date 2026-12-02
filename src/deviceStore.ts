@@ -1,6 +1,7 @@
 import { documentItemCount, documentPageCount, DEFAULT_DOCUMENT_TITLE, DOCUMENT_FILE_EXTENSION, parseDocument, stringifyDocument, type InkPadDocument } from './documentFormat'
 import type { DocumentSummary, FolderRecord } from './documentStore'
-import type { StorageBackend } from './storageBackend'
+import { pageBadgeInfoOf, type PageBadgeInfo } from './pageBadge'
+import type { StorageBackend, UnlistedFile } from './storageBackend'
 
 /**
  * Storage in a real folder on the device (File System Access API). The folders you make in InkPad are
@@ -27,6 +28,8 @@ export type DirHandle = {
 
 const MAX_NAME_LENGTH = 80
 const MAX_SCAN_DEPTH = 8
+/** Backups scan much deeper so no diagram is left out. */
+const MAX_COMPLETE_SCAN_DEPTH = 64
 const RESERVED_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
 
 /** Makes a title or folder name safe to use as a file or folder name. Never returns an empty string. */
@@ -107,11 +110,13 @@ async function copyDirectory(from: DirHandle, to: DirHandle): Promise<void> {
 }
 
 export function createDeviceBackend(root: DirHandle): StorageBackend {
-  const summaryCache = new Map<string, { title: string; itemCount: number; pageCount: number }>()
+  const summaryCache = new Map<string, { title: string; createdAt: string; itemCount: number; pageCount: number; page?: PageBadgeInfo }>()
 
-  const scan = async () => {
+  const scan = async (options?: { complete?: boolean }) => {
     const documents: DocumentSummary[] = []
     const folders: FolderRecord[] = []
+    const unlisted: UnlistedFile[] = []
+    const maxDepth = options?.complete ? MAX_COMPLETE_SCAN_DEPTH : MAX_SCAN_DEPTH
     const visit = async (dir: DirHandle, path: string | null, depth: number) => {
       const entries: Array<[string, DirHandle | FileHandleLike]> = []
       for await (const entry of dir.entries()) entries.push(entry)
@@ -120,7 +125,7 @@ export function createDeviceBackend(root: DirHandle): StorageBackend {
         const id = joinPath(path, name)
         if (handle.kind === 'directory') {
           folders.push({ id, name, parentId: path, createdAt: '' })
-          if (depth < MAX_SCAN_DEPTH) await visit(handle, id, depth + 1)
+          if (depth < maxDepth) await visit(handle, id, depth + 1)
         } else if (name.toLowerCase().endsWith(DOCUMENT_FILE_EXTENSION)) {
           try {
             const file = await handle.getFile()
@@ -128,19 +133,20 @@ export function createDeviceBackend(root: DirHandle): StorageBackend {
             let info = summaryCache.get(key)
             if (!info) {
               const parsed = parseDocument(await file.text())
-              if (!parsed.ok) continue
-              info = { title: fileBase(name), itemCount: documentItemCount(parsed.document), pageCount: documentPageCount(parsed.document) }
+              if (!parsed.ok) { unlisted.push({ id, title: fileBase(name), updatedAt: new Date(file.lastModified).toISOString(), itemCount: 0, folderId: path }); continue }
+              info = { title: fileBase(name), createdAt: parsed.document.createdAt, itemCount: documentItemCount(parsed.document), pageCount: documentPageCount(parsed.document), ...(pageBadgeInfoOf(parsed.document.page) ? { page: pageBadgeInfoOf(parsed.document.page) } : {}) }
               summaryCache.set(key, info)
             }
-            documents.push({ id, title: info.title, updatedAt: new Date(file.lastModified).toISOString(), itemCount: info.itemCount, folderId: path, ...(info.pageCount > 1 ? { pageCount: info.pageCount } : {}) })
-          } catch {
-            // An unreadable file is left out of the list rather than breaking it.
+            documents.push({ id, title: info.title, updatedAt: new Date(file.lastModified).toISOString(), ...(info.createdAt ? { createdAt: info.createdAt } : {}), itemCount: info.itemCount, folderId: path, ...(info.pageCount > 1 ? { pageCount: info.pageCount } : {}), ...(info.page ? { page: info.page } : {}) })
+          } catch (error) {
+            // An unreadable file is left out of the list rather than breaking it (a backup still reports it).
+            unlisted.push({ id, title: fileBase(name), updatedAt: new Date(0).toISOString(), itemCount: 0, folderId: path, unreadable: error instanceof Error && error.message ? error.message : 'It could not be read.' })
           }
         }
       }
     }
     await visit(root, null, 0)
-    return { documents: documents.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), folders }
+    return { documents: documents.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), folders, unlisted }
   }
 
   const readDocument = async (id: string): Promise<InkPadDocument | null> => {
@@ -149,7 +155,9 @@ export function createDeviceBackend(root: DirHandle): StorageBackend {
       const file = await (await dir.getFileHandle(baseName(id))).getFile()
       const parsed = parseDocument(await file.text())
       if (!parsed.ok) return null
-      return { ...parsed.document, title: fileBase(baseName(id)) }
+      // set on the parsed object itself: a copy would lose the lossy-parse mark that Make a copy and rename rely on
+      parsed.document.title = fileBase(baseName(id))
+      return parsed.document
     } catch {
       return null
     }
@@ -159,6 +167,18 @@ export function createDeviceBackend(root: DirHandle): StorageBackend {
     kind: 'device',
     list: scan,
     load: readDocument,
+
+    async loadText(id) {
+      let file: File
+      try {
+        const dir = await getDir(root, parentOfPath(id))
+        file = await (await dir.getFileHandle(baseName(id))).getFile()
+      } catch (error) {
+        if ((error as { name?: string })?.name === 'NotFoundError') return null
+        throw error
+      }
+      return file.text()
+    },
 
     async save(id, document, folderId) {
       const text = stringifyDocument(document)

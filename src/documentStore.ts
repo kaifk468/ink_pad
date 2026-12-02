@@ -1,4 +1,5 @@
 import { documentItemCount, documentPageCount, parseDocument, stringifyDocument, type InkPadDocument } from './documentFormat'
+import { pageBadgeInfoOf, type PageBadgeInfo } from './pageBadge'
 import { isThumbnailDataUrl } from './thumbnail'
 
 /** Browser-local library of diagrams (IndexedDB). One record per diagram, keyed by id. */
@@ -11,7 +12,7 @@ const THUMBNAIL_STORE = 'thumbnails'
 const CURRENT_KEY = 'inkpad.currentDocument'
 
 /** `starred` comes from storage that keeps stars with the file (Google Drive); elsewhere stars are a local list (see starred.ts). */
-export type DocumentSummary = { id: string; title: string; updatedAt: string; itemCount: number; folderId: string | null; starred?: boolean; /** Only when the diagram has more than one page. */ pageCount?: number }
+export type DocumentSummary = { id: string; title: string; updatedAt: string; /** When the diagram was first made, if the storage knows (used by the Created sort). */ createdAt?: string; itemCount: number; folderId: string | null; starred?: boolean; /** Only when the diagram has more than one page. */ pageCount?: number; /** Page size / layout for the Library badge; only when the page is not the standard one. */ page?: PageBadgeInfo }
 export type FolderRecord = { id: string; name: string; parentId: string | null; createdAt: string }
 type PlacementRecord = { docId: string; folderId: string }
 /**
@@ -19,10 +20,16 @@ type PlacementRecord = { docId: string; folderId: string }
  * large nested object (the copy blocks the page, and used to freeze writing on big diagrams). Older records hold the
  * document object itself; both shapes are read.
  */
-export type StoredDocument = { id: string; json?: string; title?: string; updatedAt?: string; itemCount?: number; pageCount?: number; document?: InkPadDocument }
+export type StoredDocument = { id: string; json?: string; title?: string; updatedAt?: string; createdAt?: string; itemCount?: number; pageCount?: number; page?: PageBadgeInfo; document?: InkPadDocument }
+
+/** The optional `page` summary field of a document (nothing for the standard page). */
+export function badgeField(document: InkPadDocument): { page?: PageBadgeInfo } {
+  const page = pageBadgeInfoOf(document.page)
+  return page ? { page } : {}
+}
 
 export function toStoredRecord(id: string, document: InkPadDocument): StoredDocument {
-  return { id, json: stringifyDocument(document), title: document.title, updatedAt: document.updatedAt, itemCount: documentItemCount(document), ...(documentPageCount(document) > 1 ? { pageCount: documentPageCount(document) } : {}) }
+  return { id, json: stringifyDocument(document), title: document.title, updatedAt: document.updatedAt, createdAt: document.createdAt, itemCount: documentItemCount(document), ...(documentPageCount(document) > 1 ? { pageCount: documentPageCount(document) } : {}), ...badgeField(document) }
 }
 
 export function documentFromRecord(record: StoredDocument | undefined): InkPadDocument | null {
@@ -36,9 +43,9 @@ export function documentFromRecord(record: StoredDocument | undefined): InkPadDo
 }
 
 export function summaryFromRecord(record: StoredDocument, folderId: string | null): DocumentSummary {
-  if (record.json !== undefined) return { id: record.id, title: record.title ?? '', updatedAt: record.updatedAt ?? '', itemCount: record.itemCount ?? 0, folderId, ...((record.pageCount ?? 1) > 1 ? { pageCount: record.pageCount } : {}) }
+  if (record.json !== undefined) return { id: record.id, title: record.title ?? '', updatedAt: record.updatedAt ?? '', ...(record.createdAt ? { createdAt: record.createdAt } : {}), itemCount: record.itemCount ?? 0, folderId, ...((record.pageCount ?? 1) > 1 ? { pageCount: record.pageCount } : {}), ...(record.page ? { page: record.page } : {}) }
   const document = record.document
-  return { id: record.id, title: document?.title ?? '', updatedAt: document?.updatedAt ?? '', itemCount: document ? documentItemCount(document) : 0, folderId, ...(document && documentPageCount(document) > 1 ? { pageCount: documentPageCount(document) } : {}) }
+  return { id: record.id, title: document?.title ?? '', updatedAt: document?.updatedAt ?? '', ...(document?.createdAt ? { createdAt: document.createdAt } : {}), itemCount: document ? documentItemCount(document) : 0, folderId, ...(document && documentPageCount(document) > 1 ? { pageCount: documentPageCount(document) } : {}), ...(document ? badgeField(document) : {}) }
 }
 
 function open(): Promise<IDBDatabase> {
@@ -86,6 +93,14 @@ export async function saveStoredDocument(id: string, document: InkPadDocument): 
 export async function loadStoredDocument(id: string): Promise<InkPadDocument | null> {
   const record = await run<StoredDocument | undefined>('readonly', (store) => store.get(id))
   return documentFromRecord(record)
+}
+
+/** The diagram's stored text as is (an older object record is written out as text). null when there is no such diagram. */
+export async function loadStoredText(id: string): Promise<string | null> {
+  const record = await run<StoredDocument | undefined>('readonly', (store) => store.get(id))
+  if (!record) return null
+  if (record.json !== undefined) return record.json
+  return record.document ? stringifyDocument(record.document) : null
 }
 
 export async function deleteStoredDocument(id: string): Promise<void> {
